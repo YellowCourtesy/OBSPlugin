@@ -4,6 +4,7 @@ from OBSActionBase import OBSActionBase
 from src.backend.DeckManagement.DeckController import DeckController
 from src.backend.PageManagement.Page import Page
 from src.backend.PluginManager.PluginBase import PluginBase
+from src.backend.DeckManagement.InputIdentifier import Input, InputEvent
 
 import os
 
@@ -83,11 +84,43 @@ class ToggleRecord(OBSActionBase):
 
         self.set_media(media_path=os.path.join(self.plugin_base.PATH, "assets", image))
 
+    def event_callback(self, event: InputEvent, data: dict = None):
+        settings = self.get_settings()
+        if not settings.get("pause_on_short_press", True):
+            # Old behavior: every press starts or stops the recording
+            if event == Input.Key.Events.DOWN or event == Input.Dial.Events.DOWN:
+                self.toggle_record()
+            return
+
+        short = event == Input.Key.Events.SHORT_UP or event == Input.Dial.Events.SHORT_UP
+        long = event == Input.Key.Events.HOLD_START or event == Input.Dial.Events.HOLD_START
+        if settings.get("swap_press", False):
+            short, long = long, short
+        if long:
+            self.toggle_record()
+        elif short:
+            self.toggle_pause()
+
     def on_key_down(self):
+        self.toggle_record()
+
+    def toggle_record(self):
         if self.backend is None or not self.backend.get_connected():
-            self.show_error()
+            self.show_error(duration=1)
             return
         self.backend.toggle_record()
+        self.on_tick()
+
+    def toggle_pause(self):
+        if self.backend is None or not self.backend.get_connected():
+            self.show_error(duration=1)
+            return
+        status = self.backend.get_record_status()
+        if status is None or not status["active"]:
+            # Nothing to pause: the recording starts and stops with the other press
+            self.show_error(duration=1)
+            return
+        self.backend.toggle_record_pause()
         self.on_tick()
 
     def on_tick(self):
@@ -131,12 +164,25 @@ class ToggleRecord(OBSActionBase):
 
     def get_config_rows(self) -> list:
         rows = super().get_config_rows()
+        lm = self.plugin_base.lm
         self.show_timer_row = Adw.SwitchRow(title=self.plugin_base.lm.get("actions.timer.show-row.label"))
         self.show_timer_row.set_active(self.get_settings().get("show_timer", True))
         self.show_timer_row.connect("notify::active", self.on_show_timer_changed)
         rows.append(self.show_timer_row)
 
-        lm = self.plugin_base.lm
+        self.pause_short_row = Adw.SwitchRow(title=lm.get("actions.toggle-record.pause-short-row.label"),
+                                             subtitle=lm.get("actions.toggle-record.pause-short-row.subtitle"))
+        self.pause_short_row.set_active(self.get_settings().get("pause_on_short_press", True))
+        self.pause_short_row.connect("notify::active", self.on_pause_short_changed)
+        rows.append(self.pause_short_row)
+
+        self.swap_press_row = Adw.SwitchRow(title=lm.get("actions.toggle-record.swap-press-row.label"),
+                                            subtitle=lm.get("actions.toggle-record.swap-press-row.subtitle"))
+        self.swap_press_row.set_active(self.get_settings().get("swap_press", False))
+        self.swap_press_row.set_sensitive(self.pause_short_row.get_active())
+        self.swap_press_row.connect("notify::active", self.on_swap_press_changed)
+        rows.append(self.swap_press_row)
+
         self.timer_position_model = Gtk.StringList()
         for position in self.LABEL_POSITIONS:
             self.timer_position_model.append(lm.get(f"actions.label-position.{position}"))
@@ -159,6 +205,17 @@ class ToggleRecord(OBSActionBase):
             # Remove the time from the old slot
             self.set_position_label(old_position, None)
         threading.Thread(target=self.on_tick, daemon=True).start()
+
+    def on_pause_short_changed(self, switch, *args):
+        settings = self.get_settings()
+        settings["pause_on_short_press"] = switch.get_active()
+        self.set_settings(settings)
+        self.swap_press_row.set_sensitive(switch.get_active())
+
+    def on_swap_press_changed(self, switch, *args):
+        settings = self.get_settings()
+        settings["swap_press"] = switch.get_active()
+        self.set_settings(settings)
 
     def on_show_timer_changed(self, switch, *args):
         settings = self.get_settings()
