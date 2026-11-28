@@ -330,6 +330,20 @@ class Backend(BackendBase):
         if controller and controller.connected:
             controller.toggle_record_pause()
 
+    def split_record_file(self, connection_id="default") -> bool:
+        controller = self.get_controller(connection_id)
+        if not controller or not controller.connected:
+            return False
+        status = controller.split_record_file()
+        return bool(status is not None and getattr(status, "status", False))
+
+    def get_record_file_index(self, connection_id="default"):
+        """Number of the current recording file (1 = first), or None when unknown."""
+        controller = self.get_controller(connection_id)
+        if not controller or not controller.connected:
+            return None
+        return controller.record_file_index
+
     def create_record_chapter(self, chapter_name: str = None, connection_id="default") -> bool:
         controller = self.get_controller(connection_id)
         if not controller or not controller.connected:

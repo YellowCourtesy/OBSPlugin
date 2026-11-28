@@ -44,6 +44,16 @@
                 }
             }
         },
+        "SplitRecord": {
+            "description": "Closes the current recording file and continues the recording in a new file, with no gap. Needs OBS 30.2 or newer, the \"Advanced\" output mode and \"Automatic File Splitting\" switched on in Settings > Output > Recording (the split type can be \"Only split manually\"); otherwise the key shows an error. The key shows the number of the file the recording writes to now.",
+            "settings": {
+                "show_file_number": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Show the current file number as the bottom label while recording. The number is only known when the recording started while the plugin was connected."
+                }
+            }
+        },
         "ToggleReplayBuffer": {
             "description": "Turns the replay buffer on and off. Pair it with SaveReplayBuffer, which needs the buffer to be running.",
             "settings": {}
