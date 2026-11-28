@@ -2,6 +2,7 @@ from src.backend.PluginManager.ActionBase import ActionBase
 from src.backend.PluginManager.PluginBase import PluginBase
 from src.backend.DeckManagement.DeckController import DeckController
 from src.backend.PageManagement.Page import Page
+from src.backend.DeckManagement.InputIdentifier import Input
 
 # Import gtk modules
 import gi
@@ -294,6 +295,24 @@ class OBSActionBase(ActionBase):
         GLib.idle_add(lambda: method(*args, **kwargs))
 
     LABEL_POSITIONS = ["top", "center", "bottom"]
+
+    def make_long_press_row(self, key: str, default: bool, title_key: str, subtitle_key: str):
+        row = Adw.SwitchRow(title=self.plugin_base.lm.get(title_key), subtitle=self.plugin_base.lm.get(subtitle_key))
+        row.set_active(self.get_settings().get(key, default))
+
+        def on_changed(switch, *args):
+            settings = self.get_settings()
+            settings[key] = switch.get_active()
+            self.set_settings(settings)
+
+        row.connect("notify::active", on_changed)
+        return row
+
+    def is_trigger_event(self, event, long_press: bool) -> bool:
+        """True for the event that runs the action: a long press (hold start) or a press (down)."""
+        if long_press:
+            return event == Input.Key.Events.HOLD_START or event == Input.Dial.Events.HOLD_START
+        return event == Input.Key.Events.DOWN or event == Input.Dial.Events.DOWN
 
     def set_position_label(self, position: str, text, **kwargs):
         """Sets the label in one slot: "top", "center" or "bottom"."""

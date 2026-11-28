@@ -5,8 +5,13 @@
     },
     "actions": {
         "ToggleStream": {
-            "description": "Starts the stream if it is off and stops it if it is running. The key shows whether OBS is streaming, and how long.",
+            "description": "Starts the stream if it is off and stops it if it is running. By default this needs a long press. The key shows whether OBS is streaming, and how long.",
             "settings": {
+                "long_press": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "true: a long press starts and stops the stream. false: a short press does."
+                },
                 "show_timer": {
                     "type": "boolean",
                     "default": true,
@@ -231,6 +236,11 @@
         "ToggleSceneItemEnabled": {
             "description": "Shows and hides one source inside a scene - the usual key for switching an overlay or a camera on and off. The key shows whether the source is visible.",
             "settings": {
+                "long_press": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "true: the action runs on a long press instead of a short press."
+                },
                 "scene": {
                     "type": "string",
                     "required": true,
@@ -258,6 +268,11 @@
         "SetSceneItemEnabled": {
             "description": "Shows or hides one source inside a scene, always in the same direction. Use two keys when showing and hiding should be separate; use ToggleSceneItemEnabled for a single toggle key.",
             "settings": {
+                "long_press": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "true: the action runs on a long press instead of a short press."
+                },
                 "scene": {
                     "type": "string",
                     "required": true,
