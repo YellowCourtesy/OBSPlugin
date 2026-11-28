@@ -25,8 +25,18 @@
             }
         },
         "ToggleRecord": {
-            "description": "Starts and stops recording. The key shows whether OBS is recording, and how long. The time stops and blinks while the recording is paused.",
+            "description": "Starts and stops recording. By default a long press starts and stops and a short press pauses and resumes. The key shows whether OBS is recording, and how long. The time stops and blinks while the recording is paused.",
             "settings": {
+                "pause_on_short_press": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "true: short press pauses and resumes, long press starts and stops. false: every press starts and stops."
+                },
+                "swap_press": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Only with pause_on_short_press true: short press starts and stops, long press pauses and resumes."
+                },
                 "show_timer": {
                     "type": "boolean",
                     "default": true,
