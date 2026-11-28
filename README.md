@@ -10,6 +10,9 @@ Current features:
  - OBS Remote connections
  - Chapter markers with custom names (OBS 30.2+, "Hybrid MP4" recording format)
  - Input Dial: knob step, minimum and maximum volume can be set (defaults 5%, 0%, 100%)
+ - Input Dial: volume scale like the OBS mixer slider, linear % (up to 2000%) or dB (up to +26 dB)
+ - Input Dial: long press resets the volume to a set value
+ - Stream and recording timer on the toggle keys (the recording timer stops and blinks while paused)
 <img width="647" height="502" alt="Screenshot From 2026-06-23 19-25-23" src="https://github.com/user-attachments/assets/2f97f72c-02a1-4556-8ab8-9e932a6e4df7" />
 
 Notice: Plugin was written/updated with assistance of Google Antigravity

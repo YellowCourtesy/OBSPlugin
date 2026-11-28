@@ -5,12 +5,24 @@
     },
     "actions": {
         "ToggleStream": {
-            "description": "Starts the stream if it is off and stops it if it is running. The key shows whether OBS is streaming.",
-            "settings": {}
+            "description": "Starts the stream if it is off and stops it if it is running. The key shows whether OBS is streaming, and how long.",
+            "settings": {
+                "show_timer": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Show the stream time (HH:MM:SS) as the bottom label."
+                }
+            }
         },
         "ToggleRecord": {
-            "description": "Starts and stops recording. The key shows whether OBS is recording.",
-            "settings": {}
+            "description": "Starts and stops recording. The key shows whether OBS is recording, and how long. The time stops and blinks while the recording is paused.",
+            "settings": {
+                "show_timer": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Show the recording time (HH:MM:SS) as the bottom label. Paused time is not counted."
+                }
+            }
         },
         "RecPlayPause": {
             "description": "Pauses a running recording and resumes it again. Pair it with ToggleRecord - it only works while a recording is running.",
@@ -106,7 +118,7 @@
             }
         },
         "InputDial": {
-            "description": "Controls the volume of an OBS audio input from a dial: turn to change the volume by the set step, press to mute and unmute. Shows the volume as a bar on the dial's display, optionally with a live level meter.",
+            "description": "Controls the volume of an OBS audio input from a dial: turn to change the volume by the set step, press to mute and unmute, long press to reset the volume. Shows the volume as a bar on the dial's display, optionally with a live level meter.",
             "settings": {
                 "input": {
                     "type": "string",
@@ -129,20 +141,40 @@
                     ],
                     "description": "Color of the volume bar as [r, g, b, a], each from 0 to 255."
                 },
+                "volume_scale": {
+                    "type": "string",
+                    "default": "fader",
+                    "values": [
+                        "fader",
+                        "percent",
+                        "db"
+                    ],
+                    "description": "Unit of volume, step, min_volume, max_volume and reset_volume. \"fader\": position of the OBS audio mixer slider, 0-100. \"percent\": linear volume as OBS Advanced Audio Properties shows it, 0-2000. \"db\": decibels, -100 to 26."
+                },
                 "step": {
                     "type": "number",
                     "default": 5,
-                    "description": "Volume change in percent for each knob click, from 0.1 to 100."
+                    "description": "Volume change for each knob click. Default 5 for \"fader\" and \"percent\", 1 for \"db\"."
                 },
                 "min_volume": {
                     "type": "number",
                     "default": 0,
-                    "description": "Lowest volume in percent the knob can set."
+                    "description": "Lowest volume the knob can set. Default 0 for \"fader\" and \"percent\", -100 for \"db\"."
                 },
                 "max_volume": {
                     "type": "number",
                     "default": 100,
-                    "description": "Highest volume in percent the knob can set."
+                    "description": "Highest volume the knob can set. Default 100 for \"fader\" and \"percent\", 0 for \"db\"."
+                },
+                "hold_reset": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Long press sets the volume to reset_volume. When true, a short press mutes on release; when false, a press mutes at once."
+                },
+                "reset_volume": {
+                    "type": "number",
+                    "default": 100,
+                    "description": "Volume a long press sets, kept inside min_volume and max_volume. Default 100 for \"fader\" and \"percent\" (0 dB), 0 for \"db\"."
                 }
             }
         },
