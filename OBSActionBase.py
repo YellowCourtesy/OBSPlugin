@@ -32,6 +32,9 @@ CLASS_ICON_MAP = {
         ("record_pause.png", "Record Pause Button Icon"),
         ("record_resume.png", "Record Resume Button Icon"),
     ],
+    "RecordChapter": [
+        ("record_chapter.png", "Chapter Marker Icon"),
+    ],
     "ToggleReplayBuffer": [
         ("replay_buffer_disabled.png", "Replay Buffer Off Icon"),
         ("replay_buffer_enabled.png", "Replay Buffer On Icon"),

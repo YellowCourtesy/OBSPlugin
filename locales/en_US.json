@@ -9,6 +9,10 @@
 
     "actions.toggle-record.name": "Toggle Recording",
     "actions.rec-play-pause.name": "Play/Pause Recording",
+    "actions.record-chapter.name": "Add Chapter Marker",
+    "actions.record-chapter.name-row.label": "Chapter Name (empty = OBS default)",
+    "actions.record-chapter.show-name-row.label": "Show Chapter Name on Key",
+    "actions.record-chapter.added": "Added",
 
     "actions.toggle-replay-buffer.name": "Toggle Replay Buffer",
     "actions.save-replay-buffer.name": "Save Replay Buffer",
@@ -23,6 +27,10 @@
     "actions.set-input-mute.name": "Input Mute - Set",
     "actions.input-dial-row.label": "Input:",
     "actions.input-dial.name": "Input Dial",
+    "actions.input-dial.step-row.label": "Step (%)",
+    "actions.input-dial.step-row.subtitle": "Volume change for each knob click",
+    "actions.input-dial.min-row.label": "Minimum Volume (%)",
+    "actions.input-dial.max-row.label": "Maximum Volume (%)",
 
     "actions.switch.scene-row.label": "Scene:",
     "actions.switch-scene.name": "Switch Scene",
