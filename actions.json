@@ -10,7 +10,17 @@
                 "show_timer": {
                     "type": "boolean",
                     "default": true,
-                    "description": "Show the stream time (HH:MM:SS) as the bottom label."
+                    "description": "Show the stream time (HH:MM:SS) as a label on the key."
+                },
+                "timer_position": {
+                    "type": "string",
+                    "default": "bottom",
+                    "values": [
+                        "top",
+                        "center",
+                        "bottom"
+                    ],
+                    "description": "Label slot for the timer. A label typed in the key's own label settings covers the timer in the same slot."
                 }
             }
         },
@@ -20,7 +30,17 @@
                 "show_timer": {
                     "type": "boolean",
                     "default": true,
-                    "description": "Show the recording time (HH:MM:SS) as the bottom label. Paused time is not counted."
+                    "description": "Show the recording time (HH:MM:SS) as a label on the key. Paused time is not counted."
+                },
+                "timer_position": {
+                    "type": "string",
+                    "default": "bottom",
+                    "values": [
+                        "top",
+                        "center",
+                        "bottom"
+                    ],
+                    "description": "Label slot for the timer. A label typed in the key's own label settings covers the timer in the same slot."
                 }
             }
         },

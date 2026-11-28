@@ -293,6 +293,13 @@ class OBSActionBase(ActionBase):
         method = super().set_center_label
         GLib.idle_add(lambda: method(*args, **kwargs))
 
+    LABEL_POSITIONS = ["top", "center", "bottom"]
+
+    def set_position_label(self, position: str, text, **kwargs):
+        """Sets the label in one slot: "top", "center" or "bottom"."""
+        setter = {"top": self.set_top_label, "center": self.set_center_label}.get(position, self.set_bottom_label)
+        setter(text, **kwargs)
+
     def set_background_color(self, *args, **kwargs):
         method = super().set_background_color
         GLib.idle_add(lambda: method(*args, **kwargs))

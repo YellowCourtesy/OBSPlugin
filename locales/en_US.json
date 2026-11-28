@@ -48,6 +48,11 @@
     "actions.input-dial.hold-reset-row.subtitle": "Short press mutes when you release it",
     "actions.input-dial.reset-row.label": "Reset Volume",
     "actions.timer.show-row.label": "Show Timer",
+    "actions.timer.position-row.label": "Timer Position",
+    "actions.timer.position-row.subtitle": "A label you type in \"Labels\" covers the timer in the same slot",
+    "actions.label-position.top": "Top",
+    "actions.label-position.center": "Center",
+    "actions.label-position.bottom": "Bottom",
 
     "actions.switch.scene-row.label": "Scene:",
     "actions.switch-scene.name": "Switch Scene",
