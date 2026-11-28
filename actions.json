@@ -40,7 +40,17 @@
                 "show_name": {
                     "type": "boolean",
                     "default": true,
-                    "description": "Show the chapter name as the key's bottom label."
+                    "description": "Show the chapter name as a label on the key."
+                },
+                "label_position": {
+                    "type": "string",
+                    "default": "bottom",
+                    "values": [
+                        "top",
+                        "center",
+                        "bottom"
+                    ],
+                    "description": "Label slot for the chapter name and the \"Added\" confirmation."
                 }
             }
         },
@@ -202,6 +212,16 @@
                     "required": true,
                     "description": "Name of the source inside that scene.",
                     "example": "Webcam"
+                },
+                "enabled_color": {
+                    "type": "array",
+                    "default": [255, 255, 255, 255],
+                    "description": "Color of the icon when the source is visible, as [r, g, b, a], each from 0 to 255. White keeps the icon as it is."
+                },
+                "disabled_color": {
+                    "type": "array",
+                    "default": [255, 255, 255, 255],
+                    "description": "Color of the icon when the source is hidden, as [r, g, b, a], each from 0 to 255. White keeps the icon as it is."
                 }
             }
         },
@@ -228,6 +248,16 @@
                         "DISABLED"
                     ],
                     "description": "\"ENABLED\" shows the source, \"DISABLED\" hides it."
+                },
+                "enabled_color": {
+                    "type": "array",
+                    "default": [255, 255, 255, 255],
+                    "description": "Color of the icon when the source is visible, as [r, g, b, a], each from 0 to 255. White keeps the icon as it is."
+                },
+                "disabled_color": {
+                    "type": "array",
+                    "default": [255, 255, 255, 255],
+                    "description": "Color of the icon when the source is hidden, as [r, g, b, a], each from 0 to 255. White keeps the icon as it is."
                 }
             }
         },

@@ -5,15 +5,30 @@ from src.backend.PluginManager.PluginBase import PluginBase
 
 from ..mixins import State, MixinBase
 
+from GtkHelper.ColorButtonRow import ColorButtonRow
+
 from abc import ABC
 import os
 import threading
+from PIL import Image, ImageChops
+from loguru import logger as log
 
 # Import gtk modules
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Gtk, Adw
+
+
+# White means "no color change": the default icons are white, and white times the icon gives the icon
+NO_TINT = (255, 255, 255, 255)
+
+
+def tint_image(img: Image.Image, color) -> Image.Image:
+    """Multiplies each pixel with the color. White icons take the color, the alpha is kept."""
+    img = img.convert("RGBA")
+    solid = Image.new("RGBA", img.size, tuple(int(c) for c in color))
+    return ImageChops.multiply(img, solid)
 
 
 class SceneItemBase(OBSActionBase, MixinBase, ABC):
@@ -39,7 +54,45 @@ class SceneItemBase(OBSActionBase, MixinBase, ABC):
 
     # Copy-paste count: 1
     def set_media(self, *args, **kwargs):
-        super().set_media(media_path=self.image_path_map.get(self.current_state), *args, **kwargs)
+        path = self.image_path_map.get(self.current_state)
+        color = self.get_state_color(self.current_state)
+        if path is None or color == NO_TINT:
+            super().set_media(media_path=path, *args, **kwargs)
+            return
+
+        # Use the custom icon if the user set one, else the default icon
+        if not getattr(self, "custom_icon_cache_initialized", False) and getattr(self, "on_ready_called", False):
+            self.update_custom_icon_cache()
+        source = self.validated_custom_icons.get(os.path.basename(path), path)
+        image = self.get_tinted_image(source, color)
+        if image is None:
+            super().set_media(media_path=path, *args, **kwargs)
+            return
+        super().set_media(image=image, *args, **kwargs)
+
+    def get_state_color(self, state) -> tuple:
+        key = {State.ENABLED: "enabled_color", State.DISABLED: "disabled_color"}.get(state)
+        if key is None:
+            return NO_TINT  # Unknown state (no connection): no color
+        color = self.get_settings().get(key)
+        if not isinstance(color, (list, tuple)) or len(color) != 4:
+            return NO_TINT
+        return tuple(int(c) for c in color)
+
+    def get_tinted_image(self, path, color):
+        cache = getattr(self, "_tint_cache", None)
+        if cache is None:
+            cache = self._tint_cache = {}
+        key = (path, color)
+        if key not in cache:
+            try:
+                with Image.open(path) as raw:
+                    cache[key] = tint_image(raw, color)
+            except Exception as e:
+                log.error(f"Error coloring icon {path}: {e}")
+                return None
+        # set_media runs later on the GTK thread: give it a copy
+        return cache[key].copy()
 
     def show_current_scene_item_status(self):
         if not self.plugin_base.get_connected():
@@ -88,7 +141,40 @@ class SceneItemBase(OBSActionBase, MixinBase, ABC):
 
         super_rows.append(self.scene_row)
         super_rows.append(self.item_row)
+        super_rows.append(self.make_color_row("enabled_color", "actions.scene-item.enabled-color.label"))
+        super_rows.append(self.make_color_row("disabled_color", "actions.scene-item.disabled-color.label"))
         return super_rows + self.mixin_config_rows()
+
+    def make_color_row(self, key: str, title_key: str):
+        row = ColorButtonRow(
+            title=self.plugin_base.lm.get(title_key),
+            subtitle=self.plugin_base.lm.get("actions.scene-item.color.subtitle"),
+            default_color=NO_TINT,
+        )
+        current = self.get_settings().get(key)
+        if isinstance(current, (list, tuple)) and len(current) == 4:
+            row.color = tuple(current)  # Before connect: the setter emits "color-set"
+
+        reset_btn = Gtk.Button.new_from_icon_name("edit-clear-symbolic")
+        reset_btn.set_valign(Gtk.Align.CENTER)
+        reset_btn.set_tooltip_text(self.plugin_base.lm.get("actions.scene-item.color.reset"))
+        row.add_suffix(reset_btn)
+
+        def on_color_set(*args):
+            settings = self.get_settings()
+            settings[key] = list(row.color)
+            self.set_settings(settings)
+            self.redraw()
+
+        def on_reset(*args):
+            row.color = NO_TINT  # Emits "color-set", which saves and redraws
+
+        row.color_button.connect("color-set", on_color_set)
+        reset_btn.connect("clicked", on_reset)
+        return row
+
+    def redraw(self):
+        self.set_media(size=0.75)
 
     def connect_signals(self):
         self.scene_row.connect("notify::selected", self.on_scene_selected)

@@ -108,9 +108,17 @@ class InputDial(OBSActionBase):
             if not self.plugin_base.get_connected():
                 self.reconnect_obs()
         
-        self.muted = None
-        self.volume = None
+        # Force a full redraw. After a page change the deck shows nothing for this dial,
+        # but the values did not change, so the "skip same state" check would skip the draw.
+        self.clear_render_cache()
         self.start_update_loop()
+        threading.Thread(target=self._refresh, daemon=True, name="input_dial_redraw").start()
+
+    def on_update(self):
+        # Called by StreamController when the dial must redraw itself, for example after a page change
+        self.clear_render_cache()
+        self.start_update_loop()
+        threading.Thread(target=self._refresh, daemon=True, name="input_dial_redraw").start()
     
     def start_update_loop(self):
         if self._update_loop_running:

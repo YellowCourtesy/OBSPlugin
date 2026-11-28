@@ -8,7 +8,9 @@ from loguru import logger as log
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, GLib
+from gi.repository import Gtk, Adw, GLib
+
+LABEL_POSITIONS = ["top", "center", "bottom"]
 
 
 class RecordChapter(OBSActionBase):
@@ -25,14 +27,28 @@ class RecordChapter(OBSActionBase):
         if self.backend is not None:
             if not self.plugin_base.get_connected():
                 self.reconnect_obs()
-        self.set_media(media_path=os.path.join(self.plugin_base.PATH, "assets", "record_chapter.png"), size=0.75, valign=-0.15)
+        self.show_icon()
         self.show_name_label()
+
+    def show_icon(self):
+        # Move the icon away from the label slot
+        valign = {"top": 0.15, "center": 0.0, "bottom": -0.15}[self.get_label_position()]
+        self.set_media(media_path=os.path.join(self.plugin_base.PATH, "assets", "record_chapter.png"), size=0.75, valign=valign)
+
+    def get_label_position(self) -> str:
+        position = self.get_settings().get("label_position", "bottom")
+        return position if position in LABEL_POSITIONS else "bottom"
+
+    def set_position_label(self, text, position=None):
+        position = position or self.get_label_position()
+        setter = {"top": self.set_top_label, "center": self.set_center_label, "bottom": self.set_bottom_label}[position]
+        setter(text, font_size=14)
 
     def show_name_label(self):
         if self.get_settings().get("show_name", True):
-            self.set_bottom_label(self.get_chapter_name() or None, font_size=14)
+            self.set_position_label(self.get_chapter_name() or None)
         else:
-            self.set_bottom_label(None)
+            self.set_position_label(None)
 
     def get_chapter_name(self) -> str:
         return (self.get_settings().get("chapter_name") or "").strip()
@@ -48,9 +64,32 @@ class RecordChapter(OBSActionBase):
         self.show_name_row.set_active(self.get_settings().get("show_name", True))
         self.show_name_row.connect("notify::active", self.on_show_name_changed)
 
+        lm = self.plugin_base.lm
+        self.position_model = Gtk.StringList()
+        for position in LABEL_POSITIONS:
+            self.position_model.append(lm.get(f"actions.record-chapter.position.{position}"))
+        self.position_row = Adw.ComboRow(model=self.position_model, title=lm.get("actions.record-chapter.position-row.label"))
+        self.position_row.set_selected(LABEL_POSITIONS.index(self.get_label_position()))
+        self.position_row.connect("notify::selected", self.on_position_changed)
+
         rows.append(self.name_row)
         rows.append(self.show_name_row)
+        rows.append(self.position_row)
         return rows
+
+    def on_position_changed(self, *args):
+        index = self.position_row.get_selected()
+        if index < 0 or index >= len(LABEL_POSITIONS):
+            return
+        old_position = self.get_label_position()
+        settings = self.get_settings()
+        settings["label_position"] = LABEL_POSITIONS[index]
+        self.set_settings(settings)
+        if old_position != LABEL_POSITIONS[index]:
+            # Remove the name from the old slot
+            self.set_position_label(None, old_position)
+        self.show_icon()
+        self.show_name_label()
 
     def on_name_changed(self, entry, *args):
         settings = self.get_settings()
@@ -84,7 +123,7 @@ class RecordChapter(OBSActionBase):
             return
 
         # Short confirmation on the key
-        self.set_bottom_label(self.plugin_base.lm.get("actions.record-chapter.added"), font_size=14)
+        self.set_position_label(self.plugin_base.lm.get("actions.record-chapter.added"))
         if self._feedback_timer is not None:
             self._feedback_timer.cancel()
         self._feedback_timer = threading.Timer(1.5, self.show_name_label)
