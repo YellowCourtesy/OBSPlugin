@@ -143,6 +143,8 @@ class SceneItemBase(OBSActionBase, MixinBase, ABC):
         super_rows.append(self.item_row)
         super_rows.append(self.make_color_row("enabled_color", "actions.scene-item.enabled-color.label"))
         super_rows.append(self.make_color_row("disabled_color", "actions.scene-item.disabled-color.label"))
+        super_rows.append(self.make_long_press_row("long_press", False, "actions.scene-item.long-press-row.label",
+                                                   "actions.scene-item.long-press-row.subtitle"))
         return super_rows + self.mixin_config_rows()
 
     def make_color_row(self, key: str, title_key: str):
@@ -294,6 +296,10 @@ class SceneItemBase(OBSActionBase, MixinBase, ABC):
         else:
             settings["item"] = self.item_model[selected_index_item].get_string()
         self.set_settings(settings)
+
+    def event_callback(self, event, data: dict = None):
+        if self.is_trigger_event(event, self.get_settings().get("long_press", False)):
+            self.on_key_down()
 
     def on_key_down(self):
         if not self.plugin_base.get_connected():

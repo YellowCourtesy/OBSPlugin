@@ -77,6 +77,11 @@ class ToggleStream(OBSActionBase):
         
         self.set_media(media_path=os.path.join(self.plugin_base.PATH, "assets", image))
     
+    def event_callback(self, event, data: dict = None):
+        # Default: long press, so a stray press cannot end a live stream
+        if self.is_trigger_event(event, self.get_settings().get("long_press", True)):
+            self.on_key_down()
+
     def on_key_down(self):
         if self.backend is None or not self.backend.get_connected():
             self.show_error()
@@ -114,6 +119,8 @@ class ToggleStream(OBSActionBase):
         self.show_timer_row.set_active(self.get_settings().get("show_timer", True))
         self.show_timer_row.connect("notify::active", self.on_show_timer_changed)
         rows.append(self.show_timer_row)
+        rows.append(self.make_long_press_row("long_press", True, "actions.toggle-stream.long-press-row.label",
+                                             "actions.toggle-stream.long-press-row.subtitle"))
 
         lm = self.plugin_base.lm
         self.timer_position_model = Gtk.StringList()
