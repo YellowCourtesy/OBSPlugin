@@ -10,7 +10,7 @@ import os
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw
+from gi.repository import Gtk, Adw
 
 def format_duration(ms) -> str:
     try:
@@ -67,7 +67,9 @@ class ToggleStream(OBSActionBase):
         self.current_state = state
         image = "stream_inactive.png"
         if state == 0:
-            self.set_bottom_label(None)
+            if getattr(self, "_timer_shown", False):
+                self.set_timer_label(None)
+                self._timer_shown = False
         elif state == 1:
             image = "stream_active.png"
         elif state == 2:
@@ -89,15 +91,22 @@ class ToggleStream(OBSActionBase):
         if not self.get_settings().get("show_timer", True):
             # Clear only the label this action set, not a label the user set
             if getattr(self, "_timer_shown", False):
-                self.set_bottom_label(None)
+                self.set_timer_label(None)
                 self._timer_shown = False
             return
         if status is None or not status["active"]:
-            self.set_bottom_label(None)
+            self.set_timer_label(None)
             self._timer_shown = False
             return
-        self.set_bottom_label(format_duration(status["duration"]), font_size=16)
+        self.set_timer_label(format_duration(status["duration"]))
         self._timer_shown = True
+
+    def get_timer_position(self) -> str:
+        position = self.get_settings().get("timer_position", "bottom")
+        return position if position in self.LABEL_POSITIONS else "bottom"
+
+    def set_timer_label(self, text):
+        self.set_position_label(self.get_timer_position(), text, font_size=16)
 
     def get_config_rows(self) -> list:
         rows = super().get_config_rows()
@@ -105,7 +114,30 @@ class ToggleStream(OBSActionBase):
         self.show_timer_row.set_active(self.get_settings().get("show_timer", True))
         self.show_timer_row.connect("notify::active", self.on_show_timer_changed)
         rows.append(self.show_timer_row)
+
+        lm = self.plugin_base.lm
+        self.timer_position_model = Gtk.StringList()
+        for position in self.LABEL_POSITIONS:
+            self.timer_position_model.append(lm.get(f"actions.label-position.{position}"))
+        self.timer_position_row = Adw.ComboRow(model=self.timer_position_model, title=lm.get("actions.timer.position-row.label"),
+                                               subtitle=lm.get("actions.timer.position-row.subtitle"))
+        self.timer_position_row.set_selected(self.LABEL_POSITIONS.index(self.get_timer_position()))
+        self.timer_position_row.connect("notify::selected", self.on_timer_position_changed)
+        rows.append(self.timer_position_row)
         return rows
+
+    def on_timer_position_changed(self, *args):
+        index = self.timer_position_row.get_selected()
+        if index < 0 or index >= len(self.LABEL_POSITIONS):
+            return
+        old_position = self.get_timer_position()
+        settings = self.get_settings()
+        settings["timer_position"] = self.LABEL_POSITIONS[index]
+        self.set_settings(settings)
+        if old_position != self.LABEL_POSITIONS[index] and getattr(self, "_timer_shown", False):
+            # Remove the time from the old slot
+            self.set_position_label(old_position, None)
+        threading.Thread(target=self.on_tick, daemon=True).start()
 
     def on_show_timer_changed(self, switch, *args):
         settings = self.get_settings()
