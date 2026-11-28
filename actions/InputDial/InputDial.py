@@ -19,6 +19,10 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Gtk, Adw
 
+DEFAULT_STEP = 5.0
+DEFAULT_MIN = 0.0
+DEFAULT_MAX = 100.0
+
 class InputDial(OBSActionBase):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -32,6 +36,7 @@ class InputDial(OBSActionBase):
         self._red_texture = None
         self._current_display_peak = 0.0
         self._last_state = None
+        self._last_local_change = 0.0
 
     def on_ready(self):
         # Connect to obs if not connected
@@ -86,6 +91,10 @@ class InputDial(OBSActionBase):
             else:
                 self.muted = True
                 
+            # Skip the volume read for a short time after a knob turn,
+            # else an old OBS value can make the bar jump back
+            if time.time() - self._last_local_change < 1.0:
+                return
             status = self.backend.get_input_volume(input_name)
             if status is not None:
                 self.volume = self.db_to_volume(status["volume"])
@@ -163,7 +172,7 @@ class InputDial(OBSActionBase):
                 x_fill = x0 + int((x1 - x0) * fill_pct)
                 x_fill = max(x0 + 10, x_fill)
             else:
-                fill_pct = volume / 100.0
+                fill_pct = max(0.0, min(1.0, volume / 100.0))
                 x_fill = x0 + int((x1 - x0) * fill_pct)
                 x_fill = max(x0 + 10, x_fill)
         else:
@@ -286,7 +295,7 @@ class InputDial(OBSActionBase):
                     draw.rounded_rectangle([x0, y0, x_fill, y1], radius=5, fill=bar_color, outline=(0, 0, 0, 255), width=1)
                     
             # Draw percentage
-            label = f"{volume}%"
+            label = self.format_volume(volume)
             draw.text((185, 68), label, font=font_percentage, fill=(255, 255, 255, 255), stroke_width=2, stroke_fill=(0, 0, 0, 255), anchor="rd")
         else:
             # Button layout
@@ -298,7 +307,7 @@ class InputDial(OBSActionBase):
                 paste_y = box_cy - new_h // 2
                 canvas.paste(icon_img, (paste_x, paste_y), icon_img)
                 
-            label = f"{volume}%"
+            label = self.format_volume(volume)
             draw.text((50, 80), label, font=font_percentage, fill=(255, 255, 255, 255), stroke_width=2, stroke_fill=(0, 0, 0, 255), anchor="mm")
             
         return canvas
@@ -319,6 +328,20 @@ class InputDial(OBSActionBase):
         self.live_meter_switch.set_valign(Gtk.Align.CENTER)
         self.live_meter_row.add_suffix(self.live_meter_switch)
 
+        lm = self.plugin_base.lm
+        self.step_row = Adw.SpinRow.new_with_range(0.1, 100, 1)
+        self.step_row.set_digits(1)
+        self.step_row.set_title(lm.get("actions.input-dial.step-row.label"))
+        self.step_row.set_subtitle(lm.get("actions.input-dial.step-row.subtitle"))
+
+        self.min_row = Adw.SpinRow.new_with_range(0, 100, 1)
+        self.min_row.set_digits(1)
+        self.min_row.set_title(lm.get("actions.input-dial.min-row.label"))
+
+        self.max_row = Adw.SpinRow.new_with_range(0, 100, 1)
+        self.max_row.set_digits(1)
+        self.max_row.set_title(lm.get("actions.input-dial.max-row.label"))
+
         self.connect_signals()
 
         self.load_input_model()
@@ -327,12 +350,18 @@ class InputDial(OBSActionBase):
         super_rows.append(self.input_row)
         super_rows.append(self.color_row)
         super_rows.append(self.live_meter_row)
+        super_rows.append(self.step_row)
+        super_rows.append(self.min_row)
+        super_rows.append(self.max_row)
         return super_rows
 
     def connect_signals(self):
         self.input_row.connect("notify::selected", self.on_input_change)
         self.color_row.color_button.connect("color-set", self.on_color_changed)
         self.live_meter_switch.connect("notify::active", self.on_live_meter_changed)
+        self.step_row.connect("notify::value", self.on_step_changed)
+        self.min_row.connect("notify::value", self.on_limits_changed)
+        self.max_row.connect("notify::value", self.on_limits_changed)
 
     def disconnect_signals(self):
         try:
@@ -347,6 +376,13 @@ class InputDial(OBSActionBase):
             self.live_meter_switch.disconnect_by_func(self.on_live_meter_changed)
         except TypeError:
             pass
+        for row, func in ((self.step_row, self.on_step_changed),
+                          (self.min_row, self.on_limits_changed),
+                          (self.max_row, self.on_limits_changed)):
+            try:
+                row.disconnect_by_func(func)
+            except TypeError:
+                pass
     
     def load_input_model(self):
         self.disconnect_signals()
@@ -394,6 +430,11 @@ class InputDial(OBSActionBase):
         self.color_row.color = tuple(color)
         
         self.live_meter_switch.set_active(settings.get("live_meter", False))
+
+        step, vol_min, vol_max = self.get_step_and_limits()
+        self.step_row.set_value(step)
+        self.min_row.set_value(vol_min)
+        self.max_row.set_value(vol_max)
         
         self.connect_signals()
     
@@ -423,13 +464,59 @@ class InputDial(OBSActionBase):
         self.clear_render_cache()
         self.update_ui()
 
+    def on_step_changed(self, *args):
+        settings = self.get_settings()
+        settings["step"] = round(self.step_row.get_value(), 1)
+        self.set_settings(settings)
+
+    def on_limits_changed(self, row, *args):
+        vol_min = round(self.min_row.get_value(), 1)
+        vol_max = round(self.max_row.get_value(), 1)
+        # Keep min <= max: move the other row along
+        if vol_min > vol_max:
+            self.disconnect_signals()
+            if row is self.min_row:
+                vol_max = vol_min
+                self.max_row.set_value(vol_max)
+            else:
+                vol_min = vol_max
+                self.min_row.set_value(vol_min)
+            self.connect_signals()
+        settings = self.get_settings()
+        settings["min_volume"] = vol_min
+        settings["max_volume"] = vol_max
+        self.set_settings(settings)
+
+    def get_step_and_limits(self):
+        settings = self.get_settings()
+
+        def num(key, default):
+            try:
+                return float(settings.get(key, default))
+            except (TypeError, ValueError):
+                return default
+
+        step = min(100.0, max(0.1, num("step", DEFAULT_STEP)))
+        vol_min = min(100.0, max(0.0, num("min_volume", DEFAULT_MIN)))
+        vol_max = min(100.0, max(0.0, num("max_volume", DEFAULT_MAX)))
+        if vol_min > vol_max:
+            vol_min, vol_max = vol_max, vol_min
+        return step, vol_min, vol_max
+
+    def format_volume(self, volume) -> str:
+        volume = round(volume, 1)
+        if volume == int(volume):
+            return f"{int(volume)}%"
+        return f"{volume}%"
+
     def event_callback(self, event: InputEvent, data: dict = None):
         if event == Input.Key.Events.DOWN or event == Input.Dial.Events.DOWN:
             self.mute_toggle()
+        step, _, _ = self.get_step_and_limits()
         if str(event) == str(Input.Dial.Events.TURN_CW):
-            self.volume_change(+5)
+            self.volume_change(+step)
         if str(event) == str(Input.Dial.Events.TURN_CCW):
-            self.volume_change(-5)
+            self.volume_change(-step)
 
     def mute_toggle(self):
         if self.backend is None or not self.backend.get_connected():
@@ -441,7 +528,8 @@ class InputDial(OBSActionBase):
             self.show_error()
             return
 
-        self.muted = not self.muted
+        # Unknown state (not yet fetched) counts as unmuted, so the first press mutes
+        self.muted = not bool(self.muted)
         threading.Thread(target=self._set_mute_backend, args=(input_name, self.muted), daemon=True).start()
         self.update_ui()
 
@@ -461,11 +549,15 @@ class InputDial(OBSActionBase):
             self.show_error()
             return
         
-        self.volume += diff
-        if self.volume < 0:
-            self.volume = 0
-        if self.volume > 100:
-            self.volume = 100
+        if self.volume is None:
+            # No value from OBS yet
+            self.fetch_volume_info()
+            if self.volume is None:
+                return
+
+        _, vol_min, vol_max = self.get_step_and_limits()
+        self.volume = round(min(vol_max, max(vol_min, self.volume + diff)), 1)
+        self._last_local_change = time.time()
         
         threading.Thread(target=self._set_volume_backend, args=(input_name, self.volume), daemon=True).start()
         self.update_ui()
@@ -487,15 +579,17 @@ class InputDial(OBSActionBase):
         self.volume = None
     
     def volume_to_db(self, vol):
-        if vol == 0:
+        if vol <= 0:
             return -100
-        if vol > 100:
+        if vol >= 100:
             return 0
-        return math.log(vol/100)*10/math.log(1.5)
+        # OBS accepts -100 dB as the lowest value
+        return max(-100.0, math.log(vol/100)*10/math.log(1.5))
 
     def db_to_volume(self, db):
-        if db < -100:
+        if db <= -100:
             return 0
         if db > 0:
             return 100
-        return math.floor(1.5**(db/10) * 100)
+        # round, not floor: floor makes the value drift down by 1% on each read back
+        return round(1.5**(db/10) * 100, 1)

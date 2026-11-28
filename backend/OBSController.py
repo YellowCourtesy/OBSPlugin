@@ -308,6 +308,19 @@ class OBSController(obsws):
         except Exception as e:
             log.error(e)
 
+    def create_record_chapter(self, chapter_name: str = None):
+        """
+        Adds a chapter marker to the current recording.
+        Needs OBS 30.2+ (obs-websocket 5.5+) and the "Hybrid MP4" recording format.
+        An empty name lets OBS pick its default name.
+        """
+        try:
+            if chapter_name:
+                return self.call(requests.CreateRecordChapter(chapterName=chapter_name))
+            return self.call(requests.CreateRecordChapter())
+        except Exception as e:
+            log.error(e)
+
 
     ## Replay Buffer
     def get_replay_buffer_status(self):

@@ -307,6 +307,13 @@ class Backend(BackendBase):
         if controller and controller.connected:
             controller.toggle_record_pause()
 
+    def create_record_chapter(self, chapter_name: str = None, connection_id="default") -> bool:
+        controller = self.get_controller(connection_id)
+        if not controller or not controller.connected:
+            return False
+        status = controller.create_record_chapter(chapter_name)
+        return bool(status is not None and getattr(status, "status", False))
+
     # Replay Buffer
     def get_replay_buffer_status(self, connection_id="default") -> dict:
         cache_key = f"replay_buffer_status_{connection_id}"

@@ -16,6 +16,22 @@
             "description": "Pauses a running recording and resumes it again. Pair it with ToggleRecord - it only works while a recording is running.",
             "settings": {}
         },
+        "RecordChapter": {
+            "description": "Adds a chapter marker to the running recording. Needs OBS 30.2 or newer and the \"Hybrid MP4\" recording format; otherwise the key shows an error.",
+            "settings": {
+                "chapter_name": {
+                    "type": "string",
+                    "default": "",
+                    "description": "Name of the chapter. Empty lets OBS pick its default name.",
+                    "example": "Boss fight"
+                },
+                "show_name": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Show the chapter name as the key's bottom label."
+                }
+            }
+        },
         "ToggleReplayBuffer": {
             "description": "Turns the replay buffer on and off. Pair it with SaveReplayBuffer, which needs the buffer to be running.",
             "settings": {}
@@ -90,7 +106,7 @@
             }
         },
         "InputDial": {
-            "description": "Controls the volume of an OBS audio input from a dial and shows it as a bar on the dial's display, optionally with a live level meter.",
+            "description": "Controls the volume of an OBS audio input from a dial: turn to change the volume by the set step, press to mute and unmute. Shows the volume as a bar on the dial's display, optionally with a live level meter.",
             "settings": {
                 "input": {
                     "type": "string",
@@ -112,6 +128,21 @@
                         255
                     ],
                     "description": "Color of the volume bar as [r, g, b, a], each from 0 to 255."
+                },
+                "step": {
+                    "type": "number",
+                    "default": 5,
+                    "description": "Volume change in percent for each knob click, from 0.1 to 100."
+                },
+                "min_volume": {
+                    "type": "number",
+                    "default": 0,
+                    "description": "Lowest volume in percent the knob can set."
+                },
+                "max_volume": {
+                    "type": "number",
+                    "default": 100,
+                    "description": "Highest volume in percent the knob can set."
                 }
             }
         },
