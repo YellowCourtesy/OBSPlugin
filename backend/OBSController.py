@@ -455,6 +455,15 @@ class OBSController(obsws):
         except Exception as e:
             log.error(e)
 
+    def set_input_volume_mul(self, input: str, mul: float) -> None:
+        """
+        mul: linear volume, 0 to 20 (0% to 2000%). 0 is full silence, which no dB value gives.
+        """
+        try:
+            self.call(requests.SetInputVolume(inputName=input, inputVolumeMul=max(0.0, min(20.0, float(mul)))))
+        except Exception as e:
+            log.error(e)
+
 
     ## Scene Items
     def get_scene_items(self, sceneName: str) -> list:

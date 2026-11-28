@@ -1,12 +1,8 @@
 {
     "plugin.name": "OBS",
-    "actions.toggle-record.name": "Aufnahme umschalten",
+    "actions.toggle-record.name": "Aufnahme pausieren",
     "actions.toggle-stream.name": "Streaming umschalten",
     "actions.rec-play-pause.name": "Play/Pause Aufnahme",
-    "actions.record-chapter.name": "Kapitelmarke setzen",
-    "actions.record-chapter.name-row.label": "Kapitelname (leer = OBS-Standard)",
-    "actions.record-chapter.show-name-row.label": "Kapitelname auf Taste anzeigen",
-    "actions.record-chapter.added": "Gesetzt",
     "actions.base.status.no-connection": "Es konnte keine Verbindung zu OBS hergestellt werden.",
     "actions.base.ip.label": "IP:",
     "actions.base.port.label": "Port:",

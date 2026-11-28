@@ -45,8 +45,14 @@ class Backend(BackendBase):
         super().__init__()
         self.cache = BackendCache()
         self.controllers = {}  # connection_id -> {"controller": OBSController, "config": config_dict}
+        # RPyC serves frontend calls, the reconnect loop and the connect threads at the same time,
+        # so every read and write of self.controllers goes through this lock
+        self.controllers_lock = threading.RLock()
+        # Only one reload at a time, else two reloads can create two controllers for one profile
+        self.reload_lock = threading.Lock()
         self._prev_stream_bytes = {}
         self._prev_stream_time = {}
+        # id() of each controller that is connecting now
         self.connecting_ids = set()
         self.connecting_lock = threading.Lock()
         
@@ -55,13 +61,26 @@ class Backend(BackendBase):
         self._start_reconnect_loop()
 
     def get_controller(self, connection_id="default") -> OBSController:
-        if connection_id not in self.controllers:
-            if not self.controllers:
-                return None
-            if "default" in self.controllers:
-                return self.controllers["default"]["controller"]
-            return list(self.controllers.values())[0]["controller"]
-        return self.controllers[connection_id]["controller"]
+        with self.controllers_lock:
+            if connection_id not in self.controllers:
+                if not self.controllers:
+                    return None
+                if "default" in self.controllers:
+                    return self.controllers["default"]["controller"]
+                return next(iter(self.controllers.values()))["controller"]
+            return self.controllers[connection_id]["controller"]
+
+    @staticmethod
+    def _shutdown_controller(controller: OBSController):
+        try:
+            controller.disconnect()
+        except Exception as e:
+            LOG.error(e)
+        try:
+            if controller.event_obs is not None and controller.event_obs.ws is not None:
+                controller.event_obs.disconnect()
+        except Exception as e:
+            LOG.error(e)
 
     def reload_connections(self):
         try:
@@ -83,70 +102,76 @@ class Backend(BackendBase):
                 "port": port,
                 "password": password
             }]
-            
-        current_ids = set(c["id"] for c in connections)
-        
-        # Disconnect and delete removed connections
-        for cid in list(self.controllers.keys()):
-            if cid not in current_ids:
-                LOG.info(f"Removing OBS connection profile: {cid}")
-                try:
-                    self.controllers[cid]["controller"].disconnect()
-                    if self.controllers[cid]["controller"].event_obs is not None:
-                        if self.controllers[cid]["controller"].event_obs.ws is not None:
-                            self.controllers[cid]["controller"].event_obs.disconnect()
-                except Exception as e:
-                    LOG.error(e)
-                del self.controllers[cid]
-                
-        # Connect or update existing connections
-        for conn in connections:
-            cid = conn["id"]
-            ip = conn.get("ip", "localhost")
-            try:
-                port = int(conn.get("port", 4455))
-            except ValueError:
-                port = 4455
-            password = conn.get("password", "")
-            
-            existing = self.controllers.get(cid)
-            if existing:
-                cfg = existing["config"]
-                if cfg.get("ip") == ip and cfg.get("port") == port and cfg.get("password") == password:
-                    if existing["controller"].connected:
-                        continue
-                        
-            if existing:
-                LOG.info(f"Config changed for profile {cid}, reconnecting...")
-                try:
-                    existing["controller"].disconnect()
-                    if existing["controller"].event_obs is not None:
-                        if existing["controller"].event_obs.ws is not None:
-                            existing["controller"].event_obs.disconnect()
-                except Exception as e:
-                    LOG.error(e)
-            else:
-                LOG.info(f"Creating new controller for profile: {cid}")
-                
-            controller = OBSController()
-            self.controllers[cid] = {
-                "controller": controller,
-                "config": {
-                    "ip": ip,
-                    "port": port,
-                    "password": password
-                }
-            }
-            threading.Thread(target=self._connect_profile, args=(cid, ip, port, password), daemon=True).start()
 
-    def _connect_profile(self, cid, ip, port, password):
-        with self.connecting_lock:
-            if cid in self.connecting_ids:
-                return
-            self.connecting_ids.add(cid)
+        with self.reload_lock:
+            current_ids = set(c["id"] for c in connections)
+            to_shutdown = []
+            to_connect = []
+
+            with self.controllers_lock:
+                # Remove deleted connections
+                for cid in list(self.controllers.keys()):
+                    if cid not in current_ids:
+                        LOG.info(f"Removing OBS connection profile: {cid}")
+                        to_shutdown.append(self.controllers.pop(cid)["controller"])
+
+                # Add new connections or replace changed ones
+                for conn in connections:
+                    cid = conn["id"]
+                    ip = conn.get("ip", "localhost")
+                    try:
+                        port = int(conn.get("port", 4455))
+                    except (TypeError, ValueError):
+                        port = 4455
+                    password = conn.get("password", "")
+
+                    existing = self.controllers.get(cid)
+                    if existing:
+                        cfg = existing["config"]
+                        if cfg.get("ip") == ip and cfg.get("port") == port and cfg.get("password") == password:
+                            # Keep a controller that is connected or still connecting
+                            with self.connecting_lock:
+                                is_connecting = id(existing["controller"]) in self.connecting_ids
+                            if existing["controller"].connected or is_connecting:
+                                continue
+                        LOG.info(f"Config changed for profile {cid}, reconnecting...")
+                        to_shutdown.append(existing["controller"])
+                    else:
+                        LOG.info(f"Creating new controller for profile: {cid}")
+
+                    controller = OBSController()
+                    self.controllers[cid] = {
+                        "controller": controller,
+                        "config": {
+                            "ip": ip,
+                            "port": port,
+                            "password": password
+                        }
+                    }
+                    # Mark as connecting now, so a parallel reload does not replace it again
+                    with self.connecting_lock:
+                        self.connecting_ids.add(id(controller))
+                    to_connect.append((cid, controller, ip, port, password, True))
+
+        # Network calls happen outside the locks
+        for controller in to_shutdown:
+            self._shutdown_controller(controller)
+        for args in to_connect:
+            threading.Thread(target=self._connect_profile, args=args, daemon=True).start()
+
+    def _connect_profile(self, cid, controller, ip, port, password, already_marked=False):
+        key = id(controller)
+        if not already_marked:
+            with self.connecting_lock:
+                if key in self.connecting_ids:
+                    return
+                self.connecting_ids.add(key)
         try:
-            if cid in self.controllers:
-                controller = self.controllers[cid]["controller"]
+            with self.controllers_lock:
+                current = self.controllers.get(cid)
+                is_current = current is not None and current["controller"] is controller
+            # Skip controllers that a reload replaced or removed
+            if is_current:
                 controller.connect_to(
                     host=ip,
                     port=port,
@@ -157,30 +182,28 @@ class Backend(BackendBase):
             LOG.error(f"Error connecting profile {cid}: {e}")
         finally:
             with self.connecting_lock:
-                self.connecting_ids.discard(cid)
+                self.connecting_ids.discard(key)
 
     def _start_reconnect_loop(self):
         def loop():
             while True:
                 time.sleep(10)
-                try:
-                    controllers_snapshot = list(self.controllers.items())
-                except Exception:
-                    continue
-                for cid, info in controllers_snapshot:
-                    controller = info["controller"]
-                    if not controller.connected:
-                        cfg = info["config"]
-                        with self.connecting_lock:
-                            is_connecting = cid in self.connecting_ids
-                        if not is_connecting:
-                            LOG.info(f"Auto-reconnecting profile {cid} to {cfg.get('ip')}:{cfg.get('port')}...")
-                            threading.Thread(
-                                target=self._connect_profile,
-                                args=(cid, cfg.get("ip"), cfg.get("port"), cfg.get("password")),
-                                daemon=True,
-                                name=f"reconnect_{cid}"
-                            ).start()
+                with self.controllers_lock:
+                    controllers_snapshot = [(cid, info["controller"], dict(info["config"]))
+                                            for cid, info in self.controllers.items()]
+                for cid, controller, cfg in controllers_snapshot:
+                    if controller.connected:
+                        continue
+                    with self.connecting_lock:
+                        is_connecting = id(controller) in self.connecting_ids
+                    if not is_connecting:
+                        LOG.info(f"Auto-reconnecting profile {cid} to {cfg.get('ip')}:{cfg.get('port')}...")
+                        threading.Thread(
+                            target=self._connect_profile,
+                            args=(cid, controller, cfg.get("ip"), cfg.get("port"), cfg.get("password")),
+                            daemon=True,
+                            name=f"reconnect_{cid}"
+                        ).start()
         threading.Thread(target=loop, daemon=True, name="obs_reconnect_loop").start()
 
     def test_connection(self, host, port, password) -> dict:
@@ -473,7 +496,8 @@ class Backend(BackendBase):
         if status is None or not getattr(status, "status", False):
             return None
         return {
-            "volume": status.datain.get("inputVolumeDb", 0.0)
+            "volume": status.datain.get("inputVolumeDb", 0.0),
+            "mul": status.datain.get("inputVolumeMul", 1.0)
         }
 
     def set_input_volume(self, input: str, volume: int, connection_id="default"):
@@ -481,11 +505,26 @@ class Backend(BackendBase):
         if controller and controller.connected:
             controller.set_input_volume(input, volume)
 
+    def set_input_volume_mul(self, input: str, mul: float, connection_id="default"):
+        controller = self.get_controller(connection_id)
+        if controller and controller.connected:
+            controller.set_input_volume_mul(input, mul)
+
     def get_input_volume_meter(self, input: str, connection_id="default") -> float:
         controller = self.get_controller(connection_id)
         if not controller or not controller.connected:
             return 0.0
         return controller.volume_meters.get(input, 0.0)
+
+    def get_input_volume_meters(self, connection_id="default") -> tuple:
+        """
+        All meter peaks of one connection in one call, as ((input_name, peak), ...).
+        A tuple of str/float goes over RPyC by value, so the frontend needs no more round trips.
+        """
+        controller = self.get_controller(connection_id)
+        if not controller or not controller.connected:
+            return ()
+        return tuple((str(name), float(peak)) for name, peak in list(controller.volume_meters.items()))
 
     # Scenes
     def get_scene_names(self, connection_id="default") -> list[str]:

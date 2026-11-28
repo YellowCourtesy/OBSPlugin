@@ -14,6 +14,7 @@ from gi.repository import Gtk, Adw, Gdk, GLib
 import sys
 import os
 import uuid
+import time
 import threading
 from loguru import logger as log
 
@@ -51,6 +52,13 @@ class OBS(PluginBase):
         super().__init__()
 
         self.rpyc_lock = threading.Lock()
+
+        # Shared live meter levels: one backend call per connection for all dials,
+        # instead of one call per dial at 25 fps
+        self._meter_lock = threading.Lock()
+        self._meter_levels = {}      # connection_id -> {input_name: peak}
+        self._meter_requested = {}   # connection_id -> time of last read by a dial
+        self._meter_thread = None
         self.has_plugin_settings = True
         self.migrate_connection_settings()
 
@@ -339,6 +347,46 @@ class OBS(PluginBase):
         except Exception as e:
             log.error(e)
             return False
+
+    METER_POLL_INTERVAL = 0.04  # 25 fps
+    METER_IDLE_TIMEOUT = 2.0    # stop polling a connection that no dial read for this long
+
+    def get_input_meter_level(self, connection_id: str, input_name: str) -> float:
+        """
+        Returns the last polled peak of an input. Does no RPyC call itself.
+        """
+        with self._meter_lock:
+            self._meter_requested[connection_id] = time.time()
+            if self._meter_thread is None or not self._meter_thread.is_alive():
+                self._meter_thread = threading.Thread(target=self._meter_poll_loop, daemon=True, name="obs_meter_poll")
+                self._meter_thread.start()
+            return self._meter_levels.get(connection_id, {}).get(input_name, 0.0)
+
+    def _meter_poll_loop(self):
+        while True:
+            now = time.time()
+            with self._meter_lock:
+                for cid in [c for c, t in self._meter_requested.items() if now - t > self.METER_IDLE_TIMEOUT]:
+                    del self._meter_requested[cid]
+                    self._meter_levels.pop(cid, None)
+                active = list(self._meter_requested.keys())
+                if not active:
+                    self._meter_thread = None
+                    return
+
+            for cid in active:
+                levels = {}
+                backend = self.backend
+                if backend is not None:
+                    try:
+                        with self.rpyc_lock:
+                            levels = dict(backend.get_input_volume_meters(connection_id=cid))
+                    except Exception as e:
+                        log.error(f"Error reading volume meters: {e}")
+                with self._meter_lock:
+                    self._meter_levels[cid] = levels
+
+            time.sleep(max(0.0, self.METER_POLL_INTERVAL - (time.time() - now)))
 
     def migrate_connection_settings(self):
         settings = self.get_settings()
