@@ -20,6 +20,15 @@ def format_duration(ms) -> str:
     return f"{seconds // 3600:02d}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}"
 
 
+# Key background for each state. The same colors the old icons had as their image background.
+# A background set in the key's own "Background" settings covers these.
+STATE_BACKGROUNDS = {
+    0: [0, 0, 0, 0],        # Not streaming: no color
+    1: [0, 174, 0, 255],    # Streaming: green
+    2: [195, 192, 0, 255],  # Reconnecting: yellow
+}
+
+
 class ToggleStream(OBSActionBase):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -76,6 +85,7 @@ class ToggleStream(OBSActionBase):
             image = "stream_reconnecting.png"
         
         self.set_media(media_path=os.path.join(self.plugin_base.PATH, "assets", image))
+        self.set_background_color(STATE_BACKGROUNDS.get(state, STATE_BACKGROUNDS[0]))
     
     def event_callback(self, event, data: dict = None):
         # Default: long press, so a stray press cannot end a live stream
