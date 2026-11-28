@@ -1,7 +1,11 @@
 import os
 import threading
+from copy import copy
+
+from PIL import Image, ImageDraw
 
 from OBSActionBase import OBSActionBase
+from src.backend.DeckManagement.InputIdentifier import Input
 from loguru import logger as log
 
 # Import gtk modules
@@ -11,6 +15,59 @@ gi.require_version("Adw", "1")
 from gi.repository import Gtk, Adw, GLib
 
 LABEL_POSITIONS = ["top", "center", "bottom"]
+FONT_SIZES = (14, 12, 10, 9, 8)  # Tried in this order until the text fits
+MAX_PAD_LINES = 20
+
+
+def label_ink_top(text: str, font, height: int, position: str, stroke: int) -> float:
+    """
+    Top pixel row of the drawn label text, placed the same way as StreamController
+    (LabelManager.add_labels_to_image). Negative means above the top of the key.
+    Measures real pixels, because Pillow counts empty lines in textbbox.
+    """
+    measure = ImageDraw.Draw(Image.new("L", (1, 1)))
+    _, _, w, h = measure.textbbox((0, 0), text, font=font)
+    if position == "top":
+        y = h / 2 + 3
+    elif position == "bottom":
+        y = height - h / 2 - 3
+    else:
+        y = height / 2
+    margin = int(h) + height + 10
+    canvas = Image.new("L", (int(w) + 2 * stroke + 20, height + 2 * margin), 0)
+    ImageDraw.Draw(canvas).text((canvas.width / 2, y + margin), text, font=font, anchor="mm",
+                                align="center", fill=255, stroke_width=stroke, stroke_fill=255)
+    box = canvas.getbbox()
+    return 0 if box is None else box[1] - margin
+
+
+def fit_label(text: str, position: str, height: int, load_font, stroke: int, fixed_size=None):
+    """
+    Returns (text, font_size, fits). fits is True when the text does not go above the top of the key.
+    1. With no user font size: the largest size from FONT_SIZES that fits.
+    2. Still too tall, or the user set a font size: empty lines go in front of the text.
+       Each one moves the text down (top and center slots). The bottom border may then cut the text.
+       In the bottom slot this cannot help, because that slot is anchored to the bottom border:
+       then fits is False and the caller uses the top slot.
+    """
+    if fixed_size is None:
+        for size in FONT_SIZES:
+            if label_ink_top(text, load_font(size), height, position, stroke) >= 0:
+                return text, size, True
+        size = FONT_SIZES[-1]
+    else:
+        size = fixed_size
+    font = load_font(size)
+    if label_ink_top(text, font, height, position, stroke) >= 0:
+        return text, size, True
+    if position == "bottom":
+        return text, size, False
+    padded = text
+    for _ in range(MAX_PAD_LINES):
+        padded = "\n" + padded
+        if label_ink_top(padded, font, height, position, stroke) >= 0:
+            return padded, size, True
+    return padded, size, False
 
 
 class RecordChapter(OBSActionBase):
@@ -41,10 +98,49 @@ class RecordChapter(OBSActionBase):
 
     def set_chapter_label(self, text, position=None):
         position = position or self.get_label_position()
-        # Smaller font for more lines, so 3 lines still fit on a key
-        lines = text.count("\n") + 1 if text else 1
-        font_size = 14 if lines <= 2 else 12 if lines == 3 else 10
-        self.set_position_label(position, text, font_size=font_size)
+        slot = position
+        font_size = FONT_SIZES[0]
+        if text:
+            fitted = self.fit_to_key(text, position)
+            if fitted is not None and not fitted[2] and position == "bottom":
+                # Too tall for the bottom slot: the top slot starts at the top border and runs down
+                fitted = self.fit_to_key(text, "top")
+                slot = "top"
+            if fitted is not None:
+                text, font_size, _ = fitted
+
+        # Clear the slot written last time if this text goes to another slot
+        last_slot = getattr(self, "_label_slot", None)
+        if last_slot is not None and last_slot != slot:
+            self.set_position_label(last_slot, None)
+        self.set_position_label(slot, text, font_size=font_size)
+        self._label_slot = slot if text else None
+
+    def fit_to_key(self, text, position):
+        """
+        Fits the text to the key with the font StreamController will use.
+        Returns (text, font_size, fits), or None if it cannot measure.
+        """
+        if not isinstance(self.input_ident, Input.Key):
+            return None
+        try:
+            label_manager = self.get_state().label_manager
+            page_label = label_manager.page_labels.get(position)
+            # A font size set in the key's own label settings covers the action's size
+            fixed_size = page_label.font_size if page_label is not None and page_label.font_size is not None else None
+            composed = label_manager.get_composed_label(position)
+            stroke = int(composed.outline_width or 0)
+            height = self.deck_controller.get_key_image_size()[1]
+
+            def load_font(size):
+                label = copy(composed)
+                label.font_size = size
+                return label.get_font()
+
+            return fit_label(text, position, height, load_font, stroke, fixed_size)
+        except Exception as e:
+            log.error(f"Could not fit chapter label to key: {e}")
+            return None
 
     @staticmethod
     def name_to_label(name: str) -> str:
