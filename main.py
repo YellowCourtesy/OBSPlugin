@@ -28,6 +28,7 @@ from .actions.ToggleStream.ToggleStream import ToggleStream
 from .actions.ToggleRecord.ToggleRecord import ToggleRecord
 from .actions.RecPlayPause.RecPlayPause import RecPlayPause
 from .actions.RecordChapter.RecordChapter import RecordChapter
+from .actions.SplitRecord.SplitRecord import SplitRecord
 
 from .actions.ToggleReplayBuffer.ToggleReplayBuffer import ToggleReplayBuffer
 from .actions.SaveReplayBuffer.SaveReplayBuffer import SaveReplayBuffer
@@ -134,6 +135,19 @@ class OBS(PluginBase):
             },
         )
         self.add_action_holder(record_chapter_action_holder)
+
+        split_record_action_holder = ActionHolder(
+            plugin_base=self,
+            action_base=SplitRecord,
+            action_id_suffix="SplitRecord",
+            action_name=self.lm.get("actions.split-record.name"),
+            action_support={
+                Input.Key: ActionInputSupport.SUPPORTED,
+                Input.Dial: ActionInputSupport.SUPPORTED,
+                Input.Touchscreen: ActionInputSupport.UNTESTED,
+            },
+        )
+        self.add_action_holder(split_record_action_holder)
 
         # Replay Buffer
         toggle_replay_buffer_action_holder = ActionHolder(

@@ -87,7 +87,9 @@ class OBSController(obsws):
         self._connected_state = False
         self.event_obs: obsws = None # All events are connected to this to avoid crash if a request is made in an event
         self.volume_meters = {}
-        pass
+        # Number of the file the current recording writes to (1 = first file).
+        # None when unknown: no recording, or the plugin connected during a recording.
+        self.record_file_index = None
 
     @property
     def connected(self) -> bool:
@@ -155,6 +157,26 @@ class OBSController(obsws):
         except Exception as e:
             log.error(f"Error in on_volume_meters: {e}")
 
+    def _register_events(self):
+        self.event_obs.register(self.on_volume_meters, obswebsocket.events.InputVolumeMeters)
+        self.event_obs.register(self.on_record_state_changed, obswebsocket.events.RecordStateChanged)
+        self.event_obs.register(self.on_record_file_changed, obswebsocket.events.RecordFileChanged)
+
+    def on_record_state_changed(self, event):
+        try:
+            state = event.datain.get("outputState")
+            if state == "OBS_WEBSOCKET_OUTPUT_STARTED":
+                self.record_file_index = 1
+            elif state == "OBS_WEBSOCKET_OUTPUT_STOPPED":
+                self.record_file_index = None
+        except Exception as e:
+            log.error(f"Error in on_record_state_changed: {e}")
+
+    def on_record_file_changed(self, event):
+        # Comes for every split: from the plugin, from OBS (time or size limit) or from other tools
+        if self.record_file_index is not None:
+            self.record_file_index += 1
+
     def connect_to(self, host=None, port=None, timeout=1, legacy=False, **kwargs):
         # Disconnect existing connections if any, to avoid resource leaks
         try:
@@ -178,7 +200,7 @@ class OBSController(obsws):
             self.connect()
             try:
                 self.event_obs.connect()
-                self.event_obs.register(self.on_volume_meters, obswebsocket.events.InputVolumeMeters)
+                self._register_events()
             except Exception as e:
                 log.error(f"Failed to connect event_obs: {e}")
             log.info("Successfully connected to OBS")
@@ -191,7 +213,7 @@ class OBSController(obsws):
                 self.connect()
                 try:
                     self.event_obs.connect()
-                    self.event_obs.register(self.on_volume_meters, obswebsocket.events.InputVolumeMeters)
+                    self._register_events()
                 except Exception as e:
                     log.error(f"Failed to connect event_obs: {e}")
                 log.info("Successfully connected to OBS")
@@ -305,6 +327,16 @@ class OBSController(obsws):
     def toggle_record_pause(self):
         try:
             return self.call(requests.ToggleRecordPause())
+        except Exception as e:
+            log.error(e)
+
+    def split_record_file(self):
+        """
+        Closes the current recording file and continues in a new file.
+        Needs OBS 30.2+ (obs-websocket 5.5+), Advanced output mode and "Automatic File Splitting" on.
+        """
+        try:
+            return self.call(requests.SplitRecordFile())
         except Exception as e:
             log.error(e)
 

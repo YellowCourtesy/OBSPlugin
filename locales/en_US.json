@@ -13,6 +13,11 @@
     "actions.record-chapter.name-row.label": "Chapter Name (empty = OBS default)",
     "actions.record-chapter.show-name-row.label": "Show Chapter Name on Key",
     "actions.record-chapter.added": "Added",
+    "actions.split-record.name": "Split Recording",
+    "actions.split-record.show-number-row.label": "Show File Number",
+    "actions.split-record.show-number-row.subtitle": "Number of the file the recording writes to now",
+    "actions.split-record.file": "File {}",
+    "actions.split-record.done": "Split",
 
     "actions.toggle-replay-buffer.name": "Toggle Replay Buffer",
     "actions.save-replay-buffer.name": "Save Replay Buffer",

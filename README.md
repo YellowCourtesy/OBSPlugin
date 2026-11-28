@@ -9,6 +9,7 @@ Current features:
  - OBS Connection profile
  - OBS Remote connections
  - Chapter markers with custom names (OBS 30.2+, "Hybrid MP4" recording format)
+ - Split recording into a new file (OBS 30.2+, Advanced output mode, "Automatic File Splitting" on)
  - Input Dial: knob step, minimum and maximum volume can be set (defaults 5%, 0%, 100%)
  - Input Dial: volume scale like the OBS mixer slider, linear % (up to 2000%) or dB (up to +26 dB)
  - Input Dial: long press resets the volume to a set value

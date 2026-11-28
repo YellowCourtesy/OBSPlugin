@@ -35,6 +35,9 @@ CLASS_ICON_MAP = {
     "RecordChapter": [
         ("record_chapter.png", "Chapter Marker Icon"),
     ],
+    "SplitRecord": [
+        ("record_split.png", "Split Recording Icon"),
+    ],
     "ToggleReplayBuffer": [
         ("replay_buffer_disabled.png", "Replay Buffer Off Icon"),
         ("replay_buffer_enabled.png", "Replay Buffer On Icon"),
