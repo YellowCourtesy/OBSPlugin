@@ -39,16 +39,25 @@ class RecordChapter(OBSActionBase):
         position = self.get_settings().get("label_position", "bottom")
         return position if position in LABEL_POSITIONS else "bottom"
 
-    def set_position_label(self, text, position=None):
+    def set_chapter_label(self, text, position=None):
         position = position or self.get_label_position()
-        setter = {"top": self.set_top_label, "center": self.set_center_label, "bottom": self.set_bottom_label}[position]
-        setter(text, font_size=14)
+        # Smaller font for more lines, so 3 lines still fit on a key
+        lines = text.count("\n") + 1 if text else 1
+        font_size = 14 if lines <= 2 else 12 if lines == 3 else 10
+        self.set_position_label(position, text, font_size=font_size)
+
+    @staticmethod
+    def name_to_label(name: str) -> str:
+        """Each comma starts a new line on the key: "Bossfight, Dialogue" -> "Bossfight\nDialogue"."""
+        lines = [part.strip() for part in name.split(",")]
+        return "\n".join(line for line in lines if line)
 
     def show_name_label(self):
-        if self.get_settings().get("show_name", True):
-            self.set_position_label(self.get_chapter_name() or None)
+        name = self.get_chapter_name()
+        if self.get_settings().get("show_name", True) and name:
+            self.set_chapter_label(self.name_to_label(name) or None)
         else:
-            self.set_position_label(None)
+            self.set_chapter_label(None)
 
     def get_chapter_name(self) -> str:
         return (self.get_settings().get("chapter_name") or "").strip()
@@ -87,7 +96,7 @@ class RecordChapter(OBSActionBase):
         self.set_settings(settings)
         if old_position != LABEL_POSITIONS[index]:
             # Remove the name from the old slot
-            self.set_position_label(None, old_position)
+            self.set_chapter_label(None, old_position)
         self.show_icon()
         self.show_name_label()
 
@@ -123,7 +132,7 @@ class RecordChapter(OBSActionBase):
             return
 
         # Short confirmation on the key
-        self.set_position_label(self.plugin_base.lm.get("actions.record-chapter.added"))
+        self.set_chapter_label(self.plugin_base.lm.get("actions.record-chapter.added"))
         if self._feedback_timer is not None:
             self._feedback_timer.cancel()
         self._feedback_timer = threading.Timer(1.5, self.show_name_label)

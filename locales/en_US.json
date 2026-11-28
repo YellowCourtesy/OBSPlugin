@@ -10,7 +10,7 @@
     "actions.toggle-record.name": "Toggle Recording",
     "actions.rec-play-pause.name": "Pause Recording",
     "actions.record-chapter.name": "Add Chapter Marker",
-    "actions.record-chapter.name-row.label": "Chapter Name (empty = OBS default)",
+    "actions.record-chapter.name-row.label": "Chapter Name (comma = new line on key, empty = OBS default)",
     "actions.record-chapter.show-name-row.label": "Show Chapter Name on Key",
     "actions.record-chapter.added": "Added",
     "actions.record-chapter.position-row.label": "Label Position",

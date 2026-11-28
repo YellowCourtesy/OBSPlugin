@@ -69,7 +69,7 @@
                 "chapter_name": {
                     "type": "string",
                     "default": "",
-                    "description": "Name of the chapter. Empty lets OBS pick its default name.",
+                    "description": "Name of the chapter. Empty lets OBS pick its default name. On the key, each comma starts a new line; OBS gets the name as typed.",
                     "example": "Boss fight"
                 },
                 "show_name": {
