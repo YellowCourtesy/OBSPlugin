@@ -505,21 +505,46 @@ class OBSController(obsws):
         except Exception as e:
             log.error(e)
 
+    MAX_NESTING = 3
+
     def get_scene_items_with_groups(self, sceneName: str) -> list:
         """
-        All sources of a scene, including the sources inside groups.
-        Returns [(group_name, source_name), ...]. group_name is "" for a source directly in the scene.
+        All sources of a scene, including the sources inside groups and inside nested scenes
+        (a scene added as a source), up to MAX_NESTING levels.
+        Returns [(container, source_name, display_name), ...].
+        container: the group or nested scene that holds the source, "" for a source directly in sceneName.
+        The item requests (GetSceneItemId, Get/SetSceneItemEnabled) take the container in place of the scene.
         """
-        try:
-            result = []
-            for item in self.call(requests.GetSceneItemList(sceneName=sceneName)).getSceneItems():
-                result.append(("", item["sourceName"]))
-                if item.get("isGroup"):
-                    children = self.call(requests.GetGroupSceneItemList(sceneName=item["sourceName"])).getSceneItems()
-                    result.extend((item["sourceName"], child["sourceName"]) for child in children)
-            return result
-        except Exception as e:
-            log.error(e)
+        result = []
+        expanded = {sceneName}  # Open each nested scene once, also when it is used more than once
+
+        def collect(container, is_group, path, depth):
+            try:
+                if is_group:
+                    response = self.call(requests.GetGroupSceneItemList(sceneName=container))
+                else:
+                    response = self.call(requests.GetSceneItemList(sceneName=container))
+                items = response.getSceneItems()
+            except Exception as e:
+                log.error(f"Cannot list the sources of {container}: {e}")
+                return
+            # OBS lists the bottom item first; the OBS sources dock shows the top item first
+            for item in reversed(items):
+                name = item.get("sourceName")
+                if not name:
+                    continue
+                display = f"{path} / {name}" if path else name
+                result.append(("" if depth == 0 else container, name, display))
+
+                is_child_group = bool(item.get("isGroup"))
+                is_nested_scene = item.get("sourceType") == "OBS_SOURCE_TYPE_SCENE" and not is_child_group
+                if depth < self.MAX_NESTING and (is_child_group or (is_nested_scene and name not in expanded)):
+                    if is_nested_scene:
+                        expanded.add(name)
+                    collect(name, is_child_group, display, depth + 1)
+
+        collect(sceneName, False, "", 0)
+        return result
 
     def get_scene_item_enabled(self, sceneName: str, sourceName: str, groupName: str = "") -> None:
         """

@@ -256,7 +256,7 @@
                 "group": {
                     "type": "string",
                     "default": "",
-                    "description": "Name of the group the source is in, for a source inside a group. Empty for a source directly in the scene."
+                    "description": "Name of the group or nested scene that holds the source. Empty for a source directly in the scene."
                 },
                 "enabled_color": {
                     "type": "array",
@@ -293,7 +293,7 @@
                 "group": {
                     "type": "string",
                     "default": "",
-                    "description": "Name of the group the source is in, for a source inside a group. Empty for a source directly in the scene."
+                    "description": "Name of the group or nested scene that holds the source. Empty for a source directly in the scene."
                 },
                 "set_mode": {
                     "type": "string",

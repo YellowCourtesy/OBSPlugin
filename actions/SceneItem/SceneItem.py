@@ -230,11 +230,10 @@ class SceneItemBase(OBSActionBase, MixinBase, ABC):
         try:
             if self.backend.get_connected():
                 items = self.backend.get_scene_items_with_groups(scene_name)
-                for group, source in items or ():
-                    group, source = str(group), str(source)
-                    # Sources inside a group show as "Group / Source"
-                    self.item_model.append(f"{group} / {source}" if group else source)
-                    self.item_entries.append((group, source))
+                # Sources inside a group or nested scene show as "Group / Source"
+                for container, source, display in items or ():
+                    self.item_model.append(str(display))
+                    self.item_entries.append((str(container), str(source)))
         except Exception as e:
             log.exception("Error in SceneItem load_items_for_scene")
 
