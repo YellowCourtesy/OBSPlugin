@@ -106,7 +106,8 @@ class SceneItemBase(OBSActionBase, MixinBase, ABC):
             self.set_media()
             return
 
-        status = self.backend.get_scene_item_enabled(self.get_settings().get("scene"), self.get_settings().get("item"))
+        settings = self.get_settings()
+        status = self.backend.get_scene_item_enabled(settings.get("scene"), settings.get("item"), settings.get("group", ""))
         if status is None:
             self.current_state = State.UNKNOWN
             self.hide_error()
@@ -217,6 +218,8 @@ class SceneItemBase(OBSActionBase, MixinBase, ABC):
             self.item_model.remove(0)
 
         self.item_model.append("")
+        # (group, source) for each row of item_model. group is "" for a source directly in the scene.
+        self.item_entries = [("", "")]
 
         if not scene_name:
             if on_done:
@@ -226,10 +229,12 @@ class SceneItemBase(OBSActionBase, MixinBase, ABC):
 
         try:
             if self.backend.get_connected():
-                items = self.backend.get_scene_items(scene_name)
-                if items is not None:
-                    for item in items:
-                        self.item_model.append(item)
+                items = self.backend.get_scene_items_with_groups(scene_name)
+                for group, source in items or ():
+                    group, source = str(group), str(source)
+                    # Sources inside a group show as "Group / Source"
+                    self.item_model.append(f"{group} / {source}" if group else source)
+                    self.item_entries.append((group, source))
         except Exception as e:
             log.exception("Error in SceneItem load_items_for_scene")
 
@@ -245,6 +250,7 @@ class SceneItemBase(OBSActionBase, MixinBase, ABC):
         settings = self.get_settings()
         configured_scene = settings.get("scene")
         configured_item = settings.get("item")
+        configured_group = settings.get("group", "")
 
         scene_found = False
         if configured_scene:
@@ -256,8 +262,8 @@ class SceneItemBase(OBSActionBase, MixinBase, ABC):
                         self.disconnect_signals()
                         item_found = False
                         if configured_item:
-                            for j, item_name in enumerate(self.item_model):
-                                if item_name.get_string() == configured_item:
+                            for j, entry in enumerate(self.item_entries):
+                                if entry == (configured_group, configured_item):
                                     self.item_row.set_selected(j)
                                     item_found = True
                                     break
@@ -283,6 +289,7 @@ class SceneItemBase(OBSActionBase, MixinBase, ABC):
         
         settings["scene"] = scene_name
         settings["item"] = ""
+        settings["group"] = ""
         self.set_settings(settings)
         
         self.disconnect_signals()
@@ -291,11 +298,13 @@ class SceneItemBase(OBSActionBase, MixinBase, ABC):
     def on_item_selected(self, *args):
         settings = self.get_settings()
         selected_index_item = self.item_row.get_selected()
-        if selected_index_item == Gtk.INVALID_LIST_POSITION or selected_index_item < 0 or selected_index_item >= self.item_model.get_n_items():
-            settings["item"] = ""
+        entries = getattr(self, "item_entries", [("", "")])
+        if selected_index_item == Gtk.INVALID_LIST_POSITION or selected_index_item < 0 or selected_index_item >= len(entries):
+            settings["group"], settings["item"] = "", ""
         else:
-            settings["item"] = self.item_model[selected_index_item].get_string()
+            settings["group"], settings["item"] = entries[selected_index_item]
         self.set_settings(settings)
+        threading.Thread(target=self.show_current_scene_item_status, daemon=True).start()
 
     def event_callback(self, event, data: dict = None):
         if self.is_trigger_event(event, self.get_settings().get("long_press", False)):
@@ -316,7 +325,7 @@ class SceneItemBase(OBSActionBase, MixinBase, ABC):
             return
 
         next_bool = bool(self.next_state().value)
-        self.backend.set_scene_item_enabled(scene_name, item_name, next_bool)
+        self.backend.set_scene_item_enabled(scene_name, item_name, next_bool, self.get_settings().get("group", ""))
         self.on_tick()
 
     def on_tick(self):

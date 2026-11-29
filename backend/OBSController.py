@@ -505,23 +505,42 @@ class OBSController(obsws):
         except Exception as e:
             log.error(e)
 
-    def get_scene_item_enabled(self, sceneName: str, sourceName: str) -> None:
+    def get_scene_items_with_groups(self, sceneName: str) -> list:
         """
-        sceneItemEnabled: bool -> Whether the scene item is enabled. true for enabled, false for disabled
+        All sources of a scene, including the sources inside groups.
+        Returns [(group_name, source_name), ...]. group_name is "" for a source directly in the scene.
         """
         try:
-            sceneItemId = self.call(requests.GetSceneItemId(sceneName=sceneName, sourceName=sourceName)).getSceneItemId()
-            return self.call(requests.GetSceneItemEnabled(sceneName=sceneName, sceneItemId=sceneItemId))
+            result = []
+            for item in self.call(requests.GetSceneItemList(sceneName=sceneName)).getSceneItems():
+                result.append(("", item["sourceName"]))
+                if item.get("isGroup"):
+                    children = self.call(requests.GetGroupSceneItemList(sceneName=item["sourceName"])).getSceneItems()
+                    result.extend((item["sourceName"], child["sourceName"]) for child in children)
+            return result
+        except Exception as e:
+            log.error(e)
+
+    def get_scene_item_enabled(self, sceneName: str, sourceName: str, groupName: str = "") -> None:
+        """
+        sceneItemEnabled: bool -> Whether the scene item is enabled. true for enabled, false for disabled
+        groupName: for a source inside a group. The item requests take the group name in place of the scene name.
+        """
+        try:
+            container = groupName or sceneName
+            sceneItemId = self.call(requests.GetSceneItemId(sceneName=container, sourceName=sourceName)).getSceneItemId()
+            return self.call(requests.GetSceneItemEnabled(sceneName=container, sceneItemId=sceneItemId))
         except Exception as e:
             if str(e) == "'sceneItemId'":
                 log.warning("Cannot find the scene item!")
             else:
                 log.error(e)
 
-    def set_scene_item_enabled(self, sceneName: str, sourceName: str, enabled: bool) -> None:
+    def set_scene_item_enabled(self, sceneName: str, sourceName: str, enabled: bool, groupName: str = "") -> None:
         try:
-            sceneItemId = self.call(requests.GetSceneItemId(sceneName=sceneName, sourceName=sourceName)).getSceneItemId()
-            self.call(requests.SetSceneItemEnabled(sceneName=sceneName, sceneItemId=sceneItemId, sceneItemEnabled=enabled))
+            container = groupName or sceneName
+            sceneItemId = self.call(requests.GetSceneItemId(sceneName=container, sourceName=sourceName)).getSceneItemId()
+            self.call(requests.SetSceneItemEnabled(sceneName=container, sceneItemId=sceneItemId, sceneItemEnabled=enabled))
         except Exception as e:
             log.error(e)
 
