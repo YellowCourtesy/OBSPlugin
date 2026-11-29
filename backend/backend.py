@@ -584,12 +584,12 @@ class Backend(BackendBase):
         return controller.get_scene_items(sceneName)
 
     def get_scene_items_with_groups(self, sceneName: str, connection_id="default") -> tuple:
-        """((group_name, source_name), ...). A tuple of str pairs goes over RPyC by value."""
+        """((container, source_name, display_name), ...). A tuple of str goes over RPyC by value."""
         controller = self.get_controller(connection_id)
         if not controller or not controller.connected:
             return ()
         items = controller.get_scene_items_with_groups(sceneName) or []
-        return tuple((str(group), str(source)) for group, source in items)
+        return tuple((str(container), str(source), str(display)) for container, source, display in items)
 
     def get_scene_item_enabled(self, sceneName: str, sourceName: str, groupName: str = "", connection_id="default"):
         cache_key = f"scene_item_enabled_{sceneName}_{groupName}_{sourceName}_{connection_id}"
