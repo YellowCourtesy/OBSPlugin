@@ -87,7 +87,9 @@ class OBSController(obsws):
         self._connected_state = False
         self.event_obs: obsws = None # All events are connected to this to avoid crash if a request is made in an event
         self.volume_meters = {}
-        pass
+        # Number of the file the current recording writes to (1 = first file).
+        # None when unknown: no recording, or the plugin connected during a recording.
+        self.record_file_index = None
 
     @property
     def connected(self) -> bool:
@@ -155,6 +157,26 @@ class OBSController(obsws):
         except Exception as e:
             log.error(f"Error in on_volume_meters: {e}")
 
+    def _register_events(self):
+        self.event_obs.register(self.on_volume_meters, obswebsocket.events.InputVolumeMeters)
+        self.event_obs.register(self.on_record_state_changed, obswebsocket.events.RecordStateChanged)
+        self.event_obs.register(self.on_record_file_changed, obswebsocket.events.RecordFileChanged)
+
+    def on_record_state_changed(self, event):
+        try:
+            state = event.datain.get("outputState")
+            if state == "OBS_WEBSOCKET_OUTPUT_STARTED":
+                self.record_file_index = 1
+            elif state == "OBS_WEBSOCKET_OUTPUT_STOPPED":
+                self.record_file_index = None
+        except Exception as e:
+            log.error(f"Error in on_record_state_changed: {e}")
+
+    def on_record_file_changed(self, event):
+        # Comes for every split: from the plugin, from OBS (time or size limit) or from other tools
+        if self.record_file_index is not None:
+            self.record_file_index += 1
+
     def connect_to(self, host=None, port=None, timeout=1, legacy=False, **kwargs):
         # Disconnect existing connections if any, to avoid resource leaks
         try:
@@ -178,7 +200,7 @@ class OBSController(obsws):
             self.connect()
             try:
                 self.event_obs.connect()
-                self.event_obs.register(self.on_volume_meters, obswebsocket.events.InputVolumeMeters)
+                self._register_events()
             except Exception as e:
                 log.error(f"Failed to connect event_obs: {e}")
             log.info("Successfully connected to OBS")
@@ -191,7 +213,7 @@ class OBSController(obsws):
                 self.connect()
                 try:
                     self.event_obs.connect()
-                    self.event_obs.register(self.on_volume_meters, obswebsocket.events.InputVolumeMeters)
+                    self._register_events()
                 except Exception as e:
                     log.error(f"Failed to connect event_obs: {e}")
                 log.info("Successfully connected to OBS")
@@ -305,6 +327,29 @@ class OBSController(obsws):
     def toggle_record_pause(self):
         try:
             return self.call(requests.ToggleRecordPause())
+        except Exception as e:
+            log.error(e)
+
+    def split_record_file(self):
+        """
+        Closes the current recording file and continues in a new file.
+        Needs OBS 30.2+ (obs-websocket 5.5+), Advanced output mode and "Automatic File Splitting" on.
+        """
+        try:
+            return self.call(requests.SplitRecordFile())
+        except Exception as e:
+            log.error(e)
+
+    def create_record_chapter(self, chapter_name: str = None):
+        """
+        Adds a chapter marker to the current recording.
+        Needs OBS 30.2+ (obs-websocket 5.5+) and the "Hybrid MP4" recording format.
+        An empty name lets OBS pick its default name.
+        """
+        try:
+            if chapter_name:
+                return self.call(requests.CreateRecordChapter(chapterName=chapter_name))
+            return self.call(requests.CreateRecordChapter())
         except Exception as e:
             log.error(e)
 
@@ -442,6 +487,15 @@ class OBSController(obsws):
         except Exception as e:
             log.error(e)
 
+    def set_input_volume_mul(self, input: str, mul: float) -> None:
+        """
+        mul: linear volume, 0 to 20 (0% to 2000%). 0 is full silence, which no dB value gives.
+        """
+        try:
+            self.call(requests.SetInputVolume(inputName=input, inputVolumeMul=max(0.0, min(20.0, float(mul)))))
+        except Exception as e:
+            log.error(e)
+
 
     ## Scene Items
     def get_scene_items(self, sceneName: str) -> list:
@@ -451,23 +505,67 @@ class OBSController(obsws):
         except Exception as e:
             log.error(e)
 
-    def get_scene_item_enabled(self, sceneName: str, sourceName: str) -> None:
+    MAX_NESTING = 3
+
+    def get_scene_items_with_groups(self, sceneName: str) -> list:
+        """
+        All sources of a scene, including the sources inside groups and inside nested scenes
+        (a scene added as a source), up to MAX_NESTING levels.
+        Returns [(container, source_name, display_name), ...].
+        container: the group or nested scene that holds the source, "" for a source directly in sceneName.
+        The item requests (GetSceneItemId, Get/SetSceneItemEnabled) take the container in place of the scene.
+        """
+        result = []
+        expanded = {sceneName}  # Open each nested scene once, also when it is used more than once
+
+        def collect(container, is_group, path, depth):
+            try:
+                if is_group:
+                    response = self.call(requests.GetGroupSceneItemList(sceneName=container))
+                else:
+                    response = self.call(requests.GetSceneItemList(sceneName=container))
+                items = response.getSceneItems()
+            except Exception as e:
+                log.error(f"Cannot list the sources of {container}: {e}")
+                return
+            # OBS lists the bottom item first; the OBS sources dock shows the top item first
+            for item in reversed(items):
+                name = item.get("sourceName")
+                if not name:
+                    continue
+                display = f"{path} / {name}" if path else name
+                result.append(("" if depth == 0 else container, name, display))
+
+                is_child_group = bool(item.get("isGroup"))
+                is_nested_scene = item.get("sourceType") == "OBS_SOURCE_TYPE_SCENE" and not is_child_group
+                if depth < self.MAX_NESTING and (is_child_group or (is_nested_scene and name not in expanded)):
+                    if is_nested_scene:
+                        expanded.add(name)
+                    collect(name, is_child_group, display, depth + 1)
+
+        collect(sceneName, False, "", 0)
+        return result
+
+    def get_scene_item_enabled(self, sceneName: str, sourceName: str, groupName: str = "") -> None:
         """
         sceneItemEnabled: bool -> Whether the scene item is enabled. true for enabled, false for disabled
+        groupName: for a source inside a group. The item requests take the group name in place of the scene name.
         """
         try:
-            sceneItemId = self.call(requests.GetSceneItemId(sceneName=sceneName, sourceName=sourceName)).getSceneItemId()
-            return self.call(requests.GetSceneItemEnabled(sceneName=sceneName, sceneItemId=sceneItemId))
+            container = groupName or sceneName
+            sceneItemId = self.call(requests.GetSceneItemId(sceneName=container, sourceName=sourceName)).getSceneItemId()
+            return self.call(requests.GetSceneItemEnabled(sceneName=container, sceneItemId=sceneItemId))
         except Exception as e:
             if str(e) == "'sceneItemId'":
                 log.warning("Cannot find the scene item!")
             else:
                 log.error(e)
 
-    def set_scene_item_enabled(self, sceneName: str, sourceName: str, enabled: bool) -> None:
+    def set_scene_item_enabled(self, sceneName: str, sourceName: str, enabled: bool, groupName: str = "") -> None:
         try:
-            sceneItemId = self.call(requests.GetSceneItemId(sceneName=sceneName, sourceName=sourceName)).getSceneItemId()
-            self.call(requests.SetSceneItemEnabled(sceneName=sceneName, sceneItemId=sceneItemId, sceneItemEnabled=enabled))
+            container = groupName or sceneName
+            sceneItemId = self.call(requests.GetSceneItemId(sceneName=container, sourceName=sourceName)).getSceneItemId()
+            self.call(requests.SetSceneItemEnabled(sceneName=container, sceneItemId=sceneItemId, sceneItemEnabled=enabled))
         except Exception as e:
             log.error(e)
 

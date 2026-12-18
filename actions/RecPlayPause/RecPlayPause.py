@@ -54,7 +54,7 @@ class RecPlayPause(OBSActionBase):
         if state == 1:
             self.set_bottom_label("Pause", font_size=16)
             image = "record_pause.png"
-        if state == 2:
+        elif state == 2:
             self.set_bottom_label("Resume", font_size=16)
             image = "record_resume.png"
         else:

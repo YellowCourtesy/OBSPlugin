@@ -5,16 +5,99 @@
     },
     "actions": {
         "ToggleStream": {
-            "description": "Starts the stream if it is off and stops it if it is running. The key shows whether OBS is streaming.",
-            "settings": {}
+            "description": "Starts the stream if it is off and stops it if it is running. By default this needs a long press. The key shows whether OBS is streaming, and how long.",
+            "settings": {
+                "long_press": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "true: a long press starts and stops the stream. false: a short press does."
+                },
+                "show_timer": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Show the stream time (HH:MM:SS) as a label on the key."
+                },
+                "timer_position": {
+                    "type": "string",
+                    "default": "bottom",
+                    "values": [
+                        "top",
+                        "center",
+                        "bottom"
+                    ],
+                    "description": "Label slot for the timer. A label typed in the key's own label settings covers the timer in the same slot."
+                }
+            }
         },
         "ToggleRecord": {
-            "description": "Starts and stops recording. The key shows whether OBS is recording.",
-            "settings": {}
+            "description": "Starts and stops recording. By default a long press starts and stops and a short press pauses and resumes. The key shows whether OBS is recording, and how long. The time stops and blinks while the recording is paused.",
+            "settings": {
+                "pause_on_short_press": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "true: short press pauses and resumes, long press starts and stops. false: every press starts and stops."
+                },
+                "swap_press": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Only with pause_on_short_press true: short press starts and stops, long press pauses and resumes."
+                },
+                "show_timer": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Show the recording time (HH:MM:SS) as a label on the key. Paused time is not counted."
+                },
+                "timer_position": {
+                    "type": "string",
+                    "default": "bottom",
+                    "values": [
+                        "top",
+                        "center",
+                        "bottom"
+                    ],
+                    "description": "Label slot for the timer. A label typed in the key's own label settings covers the timer in the same slot."
+                }
+            }
         },
         "RecPlayPause": {
             "description": "Pauses a running recording and resumes it again. Pair it with ToggleRecord - it only works while a recording is running.",
             "settings": {}
+        },
+        "RecordChapter": {
+            "description": "Adds a chapter marker to the running recording. Needs OBS 30.2 or newer and the \"Hybrid MP4\" recording format; otherwise the key shows an error.",
+            "settings": {
+                "chapter_name": {
+                    "type": "string",
+                    "default": "",
+                    "description": "Name of the chapter. Empty lets OBS pick its default name. On the key, each comma starts a new line; OBS gets the name as typed.",
+                    "example": "Boss fight"
+                },
+                "show_name": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Show the chapter name as a label on the key."
+                },
+                "label_position": {
+                    "type": "string",
+                    "default": "bottom",
+                    "values": [
+                        "top",
+                        "center",
+                        "bottom"
+                    ],
+                    "description": "Label slot for the chapter name and the \"Added\" confirmation."
+                }
+            }
+        },
+        "SplitRecord": {
+            "description": "Closes the current recording file and continues the recording in a new file, with no gap. Needs OBS 30.2 or newer, the \"Advanced\" output mode and \"Automatic File Splitting\" switched on in Settings > Output > Recording (the split type can be \"Only split manually\"); otherwise the key shows an error. The key shows the number of the file the recording writes to now.",
+            "settings": {
+                "show_file_number": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Show the current file number as the bottom label while recording. The number is only known when the recording started while the plugin was connected."
+                }
+            }
         },
         "ToggleReplayBuffer": {
             "description": "Turns the replay buffer on and off. Pair it with SaveReplayBuffer, which needs the buffer to be running.",
@@ -90,7 +173,7 @@
             }
         },
         "InputDial": {
-            "description": "Controls the volume of an OBS audio input from a dial and shows it as a bar on the dial's display, optionally with a live level meter.",
+            "description": "Controls the volume of an OBS audio input from a dial: turn to change the volume by the set step, press to mute and unmute, long press to reset the volume. Shows the volume as a bar on the dial's display, optionally with a live level meter.",
             "settings": {
                 "input": {
                     "type": "string",
@@ -112,12 +195,52 @@
                         255
                     ],
                     "description": "Color of the volume bar as [r, g, b, a], each from 0 to 255."
+                },
+                "volume_scale": {
+                    "type": "string",
+                    "default": "fader",
+                    "values": [
+                        "fader",
+                        "percent",
+                        "db"
+                    ],
+                    "description": "Unit of volume, step, min_volume, max_volume and reset_volume. \"fader\": position of the OBS audio mixer slider, 0-100. \"percent\": linear volume as OBS Advanced Audio Properties shows it, 0-2000. \"db\": decibels, -100 to 26."
+                },
+                "step": {
+                    "type": "number",
+                    "default": 5,
+                    "description": "Volume change for each knob click. Default 5 for \"fader\" and \"percent\", 1 for \"db\"."
+                },
+                "min_volume": {
+                    "type": "number",
+                    "default": 0,
+                    "description": "Lowest volume the knob can set. Default 0 for \"fader\" and \"percent\", -100 for \"db\"."
+                },
+                "max_volume": {
+                    "type": "number",
+                    "default": 100,
+                    "description": "Highest volume the knob can set. Default 100 for \"fader\" and \"percent\", 0 for \"db\"."
+                },
+                "hold_reset": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Long press sets the volume to reset_volume. When true, a short press mutes on release; when false, a press mutes at once."
+                },
+                "reset_volume": {
+                    "type": "number",
+                    "default": 100,
+                    "description": "Volume a long press sets, kept inside min_volume and max_volume. Default 100 for \"fader\" and \"percent\" (0 dB), 0 for \"db\"."
                 }
             }
         },
         "ToggleSceneItemEnabled": {
             "description": "Shows and hides one source inside a scene - the usual key for switching an overlay or a camera on and off. The key shows whether the source is visible.",
             "settings": {
+                "long_press": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "true: the action runs on a long press instead of a short press."
+                },
                 "scene": {
                     "type": "string",
                     "required": true,
@@ -129,12 +252,32 @@
                     "required": true,
                     "description": "Name of the source inside that scene.",
                     "example": "Webcam"
+                },
+                "group": {
+                    "type": "string",
+                    "default": "",
+                    "description": "Name of the group or nested scene that holds the source. Empty for a source directly in the scene."
+                },
+                "enabled_color": {
+                    "type": "array",
+                    "default": [255, 255, 255, 255],
+                    "description": "Color of the icon when the source is visible, as [r, g, b, a], each from 0 to 255. White keeps the icon as it is."
+                },
+                "disabled_color": {
+                    "type": "array",
+                    "default": [255, 255, 255, 255],
+                    "description": "Color of the icon when the source is hidden, as [r, g, b, a], each from 0 to 255. White keeps the icon as it is."
                 }
             }
         },
         "SetSceneItemEnabled": {
             "description": "Shows or hides one source inside a scene, always in the same direction. Use two keys when showing and hiding should be separate; use ToggleSceneItemEnabled for a single toggle key.",
             "settings": {
+                "long_press": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "true: the action runs on a long press instead of a short press."
+                },
                 "scene": {
                     "type": "string",
                     "required": true,
@@ -146,6 +289,11 @@
                     "required": true,
                     "description": "Name of the source inside that scene.",
                     "example": "Webcam"
+                },
+                "group": {
+                    "type": "string",
+                    "default": "",
+                    "description": "Name of the group or nested scene that holds the source. Empty for a source directly in the scene."
                 },
                 "set_mode": {
                     "type": "string",
@@ -155,6 +303,16 @@
                         "DISABLED"
                     ],
                     "description": "\"ENABLED\" shows the source, \"DISABLED\" hides it."
+                },
+                "enabled_color": {
+                    "type": "array",
+                    "default": [255, 255, 255, 255],
+                    "description": "Color of the icon when the source is visible, as [r, g, b, a], each from 0 to 255. White keeps the icon as it is."
+                },
+                "disabled_color": {
+                    "type": "array",
+                    "default": [255, 255, 255, 255],
+                    "description": "Color of the icon when the source is hidden, as [r, g, b, a], each from 0 to 255. White keeps the icon as it is."
                 }
             }
         },
